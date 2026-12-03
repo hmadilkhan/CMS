@@ -6,7 +6,9 @@ use App\Jobs\Middleware\ThrottleMail;
 use App\Jobs\SendHtmlEmailJob;
 use App\Notifications\NoteMentionedNotification;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\TestCase;
 
@@ -89,6 +91,39 @@ class ThrottleMailTest extends TestCase
 
         $this->assertFalse($sent);
         $this->assertGreaterThan(590, $next->releasedFor);
+    }
+
+    public function test_a_dropped_connection_retries_this_job_only_without_failing_it(): void
+    {
+        config(['mail.throttle.dropped_retry_seconds' => 60]);
+        Log::spy();
+        $middleware = new ThrottleMail;
+
+        $dropped = $this->job();
+        $middleware->handle($dropped, function () {
+            throw new TransportException('Connection to "ssl://smtp.hostinger.com:465" has been closed unexpectedly.');
+        });
+        $this->assertSame(60, $dropped->releasedFor);
+        Log::shouldHaveReceived('warning')->once();
+
+        // No shared cooldown: the next mail job still goes out.
+        $next = $this->job();
+        $sent = false;
+        $middleware->handle($next, function () use (&$sent) {
+            $sent = true;
+        });
+
+        $this->assertTrue($sent);
+        $this->assertNull($next->releasedFor);
+    }
+
+    public function test_other_transport_errors_still_fail_the_job(): void
+    {
+        $this->expectException(TransportException::class);
+
+        (new ThrottleMail)->handle($this->job(), function () {
+            throw new TransportException('Connection could not be established with host "ssl://smtp.hostinger.com:465"');
+        });
     }
 
     public function test_other_errors_still_fail_the_job(): void

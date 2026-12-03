@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -16,7 +17,9 @@ use Throwable;
  * failed and the email was lost. Now:
  *  - sends are paced to config('mail.throttle.per_minute');
  *  - a rate-limit rejection starts a shared cooldown, and this job and every
- *    other mail job go back on the queue until it ends, instead of failing.
+ *    other mail job go back on the queue until it ends, instead of failing;
+ *  - a connection the server drops mid-handshake puts just this job back for
+ *    a minute, without counting as one of its exceptions.
  *
  * Any other exception is rethrown, so real errors still fail the job.
  */
@@ -48,6 +51,19 @@ class ThrottleMail
         try {
             $next($job);
         } catch (Throwable $e) {
+            if (self::isDroppedConnection($e)) {
+                $retry = max((int) config('mail.throttle.dropped_retry_seconds', 60), 1);
+                Log::warning('SMTP connection dropped; retrying mail', [
+                    'job' => get_class($job),
+                    'retry_seconds' => $retry,
+                    'error' => $e->getMessage(),
+                ]);
+
+                $job->release($retry);
+
+                return;
+            }
+
             if (! self::isRateLimited($e)) {
                 throw $e;
             }
@@ -62,6 +78,24 @@ class ThrottleMail
 
             $job->release($cooldown);
         }
+    }
+
+    /**
+     * True when the SMTP server hung up without an answer (Hostinger does this
+     * now and then during EHLO / AUTH / MAIL FROM / RCPT TO). It is transient,
+     * so it must not count towards the job's $maxExceptions: three of them in
+     * a bad hour used to fail the job and lose the email.
+     */
+    public static function isDroppedConnection(Throwable $e): bool
+    {
+        for ($current = $e; $current; $current = $current->getPrevious()) {
+            if ($current instanceof TransportExceptionInterface
+                && str_contains($current->getMessage(), 'has been closed unexpectedly')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

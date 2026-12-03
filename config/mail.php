@@ -304,11 +304,16 @@ return [
     | for the cooldown and puts it back on the queue instead of failing it.
     | A job keeps waiting for at most give_up_after_hours.
     |
+    | The server also drops the connection now and then mid-handshake
+    | ("Connection ... has been closed unexpectedly"). That job alone is put
+    | back for dropped_retry_seconds; it does not pause other mail.
+    |
     */
 
     'throttle' => [
         'per_minute' => (int) env('MAIL_THROTTLE_PER_MINUTE', 5),
         'cooldown_seconds' => (int) env('MAIL_THROTTLE_COOLDOWN', 600),
+        'dropped_retry_seconds' => (int) env('MAIL_THROTTLE_DROPPED_RETRY', 60),
         'give_up_after_hours' => (int) env('MAIL_THROTTLE_GIVE_UP_HOURS', 24),
     ],
 
