@@ -68,12 +68,46 @@
         box-shadow: 0 4px 10px -4px rgba(151, 76, 18, 0.65);
     }
 
+    /* The finance filter takes the left track, lettered like the Archived
+       toggle opposite it so the row reads as one set of controls. */
+    .zone-board-finance {
+        grid-column: 1;
+        justify-self: start;
+        width: 100%;
+        max-width: 240px;
+        min-height: 50px;
+        padding: 0.6rem 2.2rem 0.6rem 1.15rem;
+        border-radius: 12px;
+        border: 1px solid rgba(240, 122, 36, 0.32);
+        box-shadow: 0 6px 18px -14px rgba(151, 76, 18, 0.55);
+        background-color: #ffffff;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.7rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        cursor: pointer;
+    }
+
+    .zone-board-finance:focus {
+        border-color: var(--solen-primary);
+        box-shadow: 0 0 0 4px var(--solen-primary-focus);
+        outline: none;
+    }
+
+    /* A finance option is picked: say so, the way an active tab does. */
+    .zone-board-finance.is-filtered {
+        border-color: var(--solen-primary);
+        color: var(--solen-primary);
+    }
+
     @media (max-width: 767px) {
         .zone-board-filters {
             grid-template-columns: 1fr;
             justify-items: center;
         }
 
+        .zone-board-finance,
         .zone-board-search,
         .zone-board-archive {
             grid-column: 1;
@@ -432,6 +466,15 @@
 </style>
 
 <div class="zone-board-filters">
+    <select id="zoneBoardFinance" class="form-select zone-board-finance {{ $financeFilter !== 'all' && $financeFilter !== '' ? 'is-filtered' : '' }}"
+        aria-label="Filter by finance option">
+        <option value="all" @selected($financeFilter === 'all' || $financeFilter === '')>All finance options</option>
+        @foreach ($financeOptions as $financeOption)
+            <option value="{{ $financeOption->id }}" @selected($financeFilter === (string) $financeOption->id)>{{ $financeOption->name }}</option>
+        @endforeach
+        <option value="{{ \App\Http\Controllers\ZoneController::NO_FINANCE_OPTION }}"
+            @selected($financeFilter === \App\Http\Controllers\ZoneController::NO_FINANCE_OPTION)>No finance option</option>
+    </select>
     <div class="zone-board-search">
         <i class="icofont-search"></i>
         <input type="text" id="zoneBoardSearch" value="{{ $search }}"

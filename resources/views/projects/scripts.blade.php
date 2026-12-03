@@ -124,13 +124,13 @@
     /* ------------------------------------------------------------ Zones tab
        The board is a fragment of its own: it is fetched the first time the tab
        is opened, and re-fetched whenever a filter changes or a project moves.
-       Its search box, department filter and Archived toggle are inside the
-       fragment, so every handler here is delegated. */
+       Its search box, finance and department filters and Archived toggle are
+       inside the fragment, so every handler here is delegated. */
     let zoneBoardLoaded = false;
     let zoneBoardSearchTimer;
     // The fragment is replaced on every fetch, so the filters live out here
     // rather than being read back off the markup.
-    const zoneBoard = { search: "", department: "all", archived: false };
+    const zoneBoard = { search: "", department: "all", finance: "all", archived: false };
 
     function loadZoneBoard(keepSearchFocus) {
         const container = $("#zoneBoardContainer");
@@ -147,6 +147,7 @@
             data: {
                 search: zoneBoard.search,
                 department: zoneBoard.department,
+                finance: zoneBoard.finance,
                 archived: zoneBoard.archived ? 1 : 0,
             },
             success: function(response) {
@@ -182,6 +183,11 @@
         zoneBoardSearchTimer = setTimeout(function() {
             loadZoneBoard(true);
         }, 300);
+    });
+
+    $(document).on("change", "#zoneBoardFinance", function() {
+        zoneBoard.finance = String($(this).val());
+        loadZoneBoard();
     });
 
     $(document).on("click", "[data-zone-department]", function() {

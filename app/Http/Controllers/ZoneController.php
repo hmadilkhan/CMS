@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Department;
+use App\Models\FinanceOption;
 use App\Models\Project;
 use App\Models\Zone;
 use App\Services\DocumentFollowUpService;
@@ -19,6 +20,9 @@ use Illuminate\Http\Request;
  */
 class ZoneController extends Controller
 {
+    /** The finance filter's value for projects whose deal has no finance option. */
+    public const NO_FINANCE_OPTION = 'none';
+
     public function __construct(private ZoneService $zones) {}
 
     /**
@@ -50,6 +54,8 @@ class ZoneController extends Controller
             'projectsByZone' => $this->projectsFor($lanes->pluck('id')->all(), $request),
             'departments' => Department::all(),
             'departmentFilter' => $request->input('department', 'all'),
+            'financeOptions' => $this->financeOptions(),
+            'financeFilter' => (string) $request->input('finance', 'all'),
             'search' => (string) $request->input('search', ''),
             'archivedCount' => $this->archivedCount(),
             'movableZones' => $this->zones->movableZones(),
@@ -282,6 +288,7 @@ class ZoneController extends Controller
     {
         $search = trim((string) $request->input('search', ''));
         $department = $request->input('department', 'all');
+        $finance = (string) $request->input('finance', 'all');
 
         return Project::with([
             'customer:id,first_name,last_name,sales_partner_id,sold_date',
@@ -303,6 +310,12 @@ class ZoneController extends Controller
             ->when($department !== 'all' && $department !== null && $department !== '', function ($query) use ($department) {
                 $query->where('projects.department_id', $department);
             })
+            ->when($finance === self::NO_FINANCE_OPTION, function ($query) {
+                $query->whereDoesntHave('customer.finances', fn ($finances) => $finances->whereNotNull('finance_option_id'));
+            })
+            ->when(ctype_digit($finance), function ($query) use ($finance) {
+                $query->whereHas('customer.finances', fn ($finances) => $finances->where('finance_option_id', (int) $finance));
+            })
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
                     $inner->where('projects.project_name', 'like', '%'.$search.'%')
@@ -322,6 +335,27 @@ class ZoneController extends Controller
             ->orderBy('projects.id')
             ->get()
             ->groupBy('zone_id');
+    }
+
+    /**
+     * The finance filter's choices: every live finance option, plus any removed
+     * one a project on the board still carries - otherwise those projects could
+     * never be filtered to.
+     */
+    private function financeOptions()
+    {
+        $inUse = Project::query()
+            ->whereNotNull('projects.zone_id')
+            ->join('customer_finances', 'customer_finances.customer_id', '=', 'projects.customer_id')
+            ->whereNotNull('customer_finances.finance_option_id')
+            ->whereNull('customer_finances.deleted_at')
+            ->distinct()
+            ->pluck('customer_finances.finance_option_id');
+
+        return FinanceOption::withTrashed()
+            ->where(fn ($query) => $query->whereNull('deleted_at')->orWhereIn('id', $inUse))
+            ->orderBy('name')
+            ->get(['id', 'name']);
     }
 
     private function archivedCount(): int

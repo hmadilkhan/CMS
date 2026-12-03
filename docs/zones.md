@@ -196,6 +196,16 @@ search-driven re-render so typing is not interrupted. Filters are applied in
 `ZoneController::projectsFor()`, so a column's count always matches its cards.
 `?archived=1` swaps the open columns for the single archive column.
 
+**Finance option filter.** The dropdown at the left of the filter row
+(`#zoneBoardFinance`, sent as `finance`) narrows every lane - and the
+Archived view - to one finance option, read from the deal
+(`customer.finances.finance_option_id`). `none` (`ZoneController::NO_FINANCE_OPTION`)
+shows the deals with no finance option. Its choices are every live finance
+option plus any removed one a zoned project still carries, so no project
+becomes unreachable when an option is deleted. Like the department filter it is
+applied in `projectsFor()` and held in the page's `zoneBoard` JS object.
+Covered by `ZoneBoardFinanceFilterTest`.
+
 **Every lane is ordered by the customer's sold date, oldest first** — the funding
 side works its backlog from the oldest deal down, so the card that has waited
 longest sits at the top of its column (it was the most recent zone entry before).
