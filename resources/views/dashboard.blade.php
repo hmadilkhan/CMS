@@ -167,9 +167,7 @@
                                         @endif
                                     </td>
                                     <td class="py-3">
-                                        <div class="text-truncate" style="max-width: 200px;" title="{{ $followUp->notes }}">
-                                            {{ $followUp->notes }}
-                                        </div>
+                                        @include('partials.follow-up-notes', ['notes' => $followUp->notes])
                                     </td>
                                     <td class="py-3">
                                         <div class="d-flex align-items-center">
