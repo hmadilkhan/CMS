@@ -306,8 +306,30 @@ guard. A zone row landing in them would surface in all three.
 
 ## 7. Zone fields
 
-A zone may own **project fields** of its own. Today exactly one does, and there
-is exactly one field: **NTP** owns `projects.ntp_approval_date`.
+Each zone tab carries a small "**<Zone> Fields**" panel. **Since 2026-12-04 (client
+request) a zone's approval is filed in the zone that comes AFTER it** - the
+approval arrives once the project has moved on - and every zone records when its
+own paperwork was submitted:
+
+| Tab | Fields, in order |
+|---|---|
+| Pre NTP | - |
+| NTP | NTP Submittal Date |
+| M1 | NTP Approval Date, M1 Submittal Date |
+| M2 | M1 Approval Date, M2 Submittal Date, M2 Approval Date |
+
+`ZoneService::tabFields($zone)` is the one list both the tab and
+`ZoneController::fields()` read: the `projects` columns in `zones.zone_fields`,
+then an earlier zone's approval date sent here by `zones.approval_date_tab`, then
+the zone's own submittal date, then its own approval date (unless sent
+elsewhere). **A zone date belongs to the zone it is named after, not to the tab
+that shows it**: the M1 Approval Date typed in the M2 tab is stored under M1 and
+fires M1's finance milestones exactly as before. Only where it is typed moved -
+and since only the current zone's tab is editable, it is now filed once the
+project is in M2. No project moves automatically when one of these is filed.
+
+Before 2026-12-04 the NTP tab held the NTP Approval Date and each of M1 / M2
+held its own approval date; there were no submittal dates.
 
 ### Why it moved here
 
@@ -340,32 +362,37 @@ with the date already on file.
 project is stranded — the field is what releases it and only this side can file
 it:
 
-- **Parking moves the project onto this lane.** When the Permitting →
+- **Parking moves the project onto the NTP lane.** When the Permitting →
   Installation move parks a project for the NTP chase,
   `ZoneService::enterForFollowUp()` (`config('zones.follow_up_zones')`) promotes
-  it to **NTP** so the tab collecting the date is its *current* zone. It is
-  one-directional like every other automatic move: a project the Funding Manager
-  already pushed to M1/M2 stays there.
-- **The awaited field stays writable from its own tab even then.** A project in
-  M1 still shows an editable NTP Approval Date (and a Save button) while the
-  chase is open — `DocumentFollowUpService::isAwaitingColumn()` is what both the
-  tab and `fields()` ask. Every other field in every other zone tab keeps the
-  read-only rule exactly as before.
+  it to **NTP**. It is one-directional like every other automatic move: a
+  project the Funding Manager already pushed to M1/M2 stays there. (This was so
+  the tab collecting the date was the current zone; since the date moved to the
+  M1 tab on 2026-12-04 the rule below is what lets it be filed. The promotion
+  was kept as it was - the client asked for no automatic move here.)
+- **The awaited field stays writable from its own tab whatever the zone.** A
+  project in Pre NTP or NTP still shows an editable NTP Approval Date (and a Save
+  button) in the **M1** tab while the chase is open —
+  `DocumentFollowUpService::isAwaitingColumn()` is what both the tab and
+  `fields()` ask. Every other field in every other zone tab keeps the read-only
+  rule exactly as before.
 
-### The field in the tab
+### The fields in the tab
 
 `config('zones.zone_fields')` maps a zone slug to the `projects` columns its tab
-collects:
+collects, and `config('zones.approval_date_tab')` sends a zone's approval date to
+a later tab:
 
 ```php
 'zone_fields' => [
-    'ntp' => [
+    'm1' => [
         'ntp_approval_date' => ['label' => 'NTP Approval Date', 'type' => 'date'],
     ],
 ],
+'approval_date_tab' => ['m1' => 'm2'],
 ```
 
-The NTP tab renders a "**NTP Fields**" panel above Zone History, in the notes
+Each tab renders its "**<Zone> Fields**" panel above Zone History, in the notes
 column — the same `project-section-panel` / `department-fields-frame` frame the
 department section uses. It follows the section's existing rule: **editable only
 while the project is in that zone**, read-only (`@disabled`) in every other tab,
@@ -373,7 +400,7 @@ exactly like the notes and files beside it.
 
 Saving posts to `POST /zones/fields` (`ZoneController::fields`), which refuses
 anything but the project's **current** zone (plus the awaited-field exception
-below) and writes only the columns that zone declares in config — so the
+above) and writes only the fields that tab declares — so the
 endpoint can never be talked into writing an arbitrary project column. Each
 write gets its own activity-log line.
 
@@ -388,17 +415,23 @@ report. On success the page reloads, because saving the date can move the
 project out of its parked lane and the rest of the page would otherwise still
 show the old one.
 
-### A zone's own approval date (M1, M2, …)
+### A zone's approval and submittal dates (M1, M2, …)
 
-Separate from `zone_fields`: a zone with **`zones.has_approval_date = 1`** gets
-a "**<Zone> Approval Date**" field in its tab (M1 and M2 today; NTP is off,
-because its date is the older `projects.ntp_approval_date` column above). The
-value lives in **`project_zone_dates`** (one row per project + zone), not on
-`projects`, so a new zone never needs a new column.
+Separate from `zone_fields`: a zone with **`zones.has_approval_date = 1`** keeps
+a "**<Zone> Approval Date**" (M1 and M2 today; NTP is off, because its date is
+the older `projects.ntp_approval_date` column above), and a zone with
+**`zones.has_submittal_date = 1`** a "**<Zone> Submittal Date**" (NTP, M1, M2).
+Both live in **`project_zone_dates`** (one row per project + zone, columns
+`approval_date` / `submittal_date`), not on `projects`, so a new zone never
+needs a new column.
 
-- It posts as `zone_approval_date` to the same `POST /zones/fields`, and follows
-  the plain rule: writable only while the project is in that zone (no chase
-  waits on it, so there is no awaited-field exception).
+- They post as `zone_<slug>_approval_date` / `zone_<slug>_submittal_date` to the
+  same `POST /zones/fields`, and follow the plain rule: writable only from the
+  tab of the zone the project is in (no chase waits on them, so there is no
+  awaited-field exception).
+- **A submittal date is a record only** - nothing fires on it, by the client's
+  decision. A row holding only a submittal date has `approval_date` NULL, and
+  the finance milestones read `approval_date IS NOT NULL`, so it raises nothing.
 - `ZoneService::approvalDate()` / `setApprovalDate()` read and write it. Filing
   a date fires the finance milestones that wait on it (below). It is re-saved
   on every submit so a milestone added later fires on the next save; the

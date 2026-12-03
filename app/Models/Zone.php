@@ -21,6 +21,7 @@ class Zone extends Model
     protected $casts = [
         'show_in_list' => 'boolean',
         'has_approval_date' => 'boolean',
+        'has_submittal_date' => 'boolean',
     ];
 
     public function projects()
@@ -45,9 +46,10 @@ class Zone extends Model
     }
 
     /**
-     * Does this zone's tab collect its own approval date ("M1 Approval Date")?
-     * Turning the flag on is all a new zone needs for the date field and its
-     * finance-milestone trigger to appear.
+     * Does this zone keep an approval date ("M1 Approval Date")? Turning the flag
+     * on is all a new zone needs for the date field and its finance-milestone
+     * trigger to appear. WHICH tab collects it is config
+     * (`zones.approval_date_tab`): M1's is filed from the M2 tab.
      */
     public function collectsApprovalDate(): bool
     {
@@ -57,5 +59,19 @@ class Zone extends Model
     public function approvalDateLabel(): string
     {
         return $this->name.' Approval Date';
+    }
+
+    /**
+     * Does this zone's own tab collect the date its paperwork was submitted
+     * ("NTP Submittal Date")? A record only - no milestone fires on it.
+     */
+    public function collectsSubmittalDate(): bool
+    {
+        return $this->has_submittal_date && ! $this->isArchive();
+    }
+
+    public function submittalDateLabel(): string
+    {
+        return $this->name.' Submittal Date';
     }
 }

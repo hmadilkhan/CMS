@@ -228,7 +228,7 @@ class ProjectLivewireWorkflowTest extends TestCase
         $fixture = $this->projectFixture();
 
         // NTP Approval Date is deliberately absent: it belongs to the funding
-        // side now and is collected in the Zones NTP tab (see docs/zones.md).
+        // side now and is collected in the Zones M1 tab (see docs/zones.md).
         Livewire::actingAs($admin)
             ->test(EditFields::class, ['project' => $fixture['project']])
             ->set('utility_company', 'APS')

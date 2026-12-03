@@ -8,7 +8,7 @@
             <label for="utility_bill_required" class="form-label">Utility Bill Uploaded</label>
             <input disabled class="form-control" type="text" value="{{ $project->utility_bill_required }}">
         </div>
-        {{-- NTP Approval Date lives in the Zones NTP tab now, not in Deal Review. --}}
+        {{-- NTP Approval Date lives in the Zones M1 tab now, not in Deal Review. --}}
         <div class="col-sm-6 ">
             <label for="hoa" class="form-label">HOA</label>
             <input disabled class="form-control" type="text" value="{{ $project->hoa }}">

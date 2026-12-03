@@ -879,7 +879,7 @@ class ProjectController extends Controller
         // The NTP approval date is chased, not demanded: Permitting ->
         // Installation used to be refused while the date was missing, and now
         // the move goes through and parks the project in Install Pending
-        // Document until the funding side files the date from the Zones NTP
+        // Document until the funding side files the date from the Zones M1
         // tab. Opening it here - before the interception below reads it - is
         // what keeps the chase from starting on every dateless project.
         $documentFollowUpService->openChasesForMove($project, $request->departmentId);

@@ -25,7 +25,7 @@ use Tests\TestCase;
  * The NTP approval date is chased, not demanded. Permitting -> Installation used
  * to be refused while the date was missing; the move now goes through and the
  * project waits in Install Pending Document - closed to manual moves - until the
- * funding side files the date from the Zones NTP tab. See docs/follow-ups.md.
+ * funding side files the date from the Zones M1 tab. See docs/follow-ups.md.
  */
 class ProjectNtpApprovalFollowUpTest extends TestCase
 {
@@ -157,10 +157,15 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
         ]);
     }
 
-    /** The funding side, filing the date from the NTP zone tab. */
+    /**
+     * The funding side, filing the date from the M1 zone tab (where it has
+     * lived since 2026-12-04) while the project sits in NTP - the awaited
+     * field stays writable from its tab whatever zone the project is in.
+     */
     private function fileNtpDateFromTheZone(Project $project, string $date)
     {
         $ntp = Zone::where('slug', 'ntp')->firstOrFail();
+        $m1 = Zone::where('slug', 'm1')->firstOrFail();
         $project->forceFill(['zone_id' => $ntp->id, 'zone_entered_at' => now()])->save();
 
         $user = User::factory()->create(['user_type_id' => 1]);
@@ -170,7 +175,7 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
 
         return $this->actingAs($user)->postJson(route('zones.fields'), [
             'project_id' => $project->id,
-            'zone_id' => $ntp->id,
+            'zone_id' => $m1->id,
             'ntp_approval_date' => $date,
         ]);
     }
@@ -186,7 +191,7 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
         $preNtp = Zone::where('slug', 'pre_ntp')->firstOrFail();
         $project->forceFill(['zone_id' => $preNtp->id, 'zone_entered_at' => now()])->save();
 
-        $ntp = Zone::where('slug', 'ntp')->firstOrFail();
+        $m1 = Zone::where('slug', 'm1')->firstOrFail();
         $user = User::factory()->create(['user_type_id' => 1]);
         $role = Role::firstOrCreate(['name' => 'Funding Manager']);
         $role->givePermissionTo(Permission::firstOrCreate(['name' => 'View Zones', 'guard_name' => 'web']));
@@ -194,7 +199,7 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
 
         $this->actingAs($user)->postJson(route('zones.fields'), [
             'project_id' => $project->id,
-            'zone_id' => $ntp->id,
+            'zone_id' => $m1->id,
             'ntp_approval_date' => '2026-08-20',
         ])->assertOk();
 
@@ -557,7 +562,7 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
         $preNtp = Zone::where('slug', 'pre_ntp')->firstOrFail();
         $project->forceFill(['zone_id' => $preNtp->id, 'zone_entered_at' => now()])->save();
 
-        $ntp = Zone::where('slug', 'ntp')->firstOrFail();
+        $m1 = Zone::where('slug', 'm1')->firstOrFail();
         $user = User::factory()->create(['user_type_id' => 1]);
         $role = Role::firstOrCreate(['name' => 'Funding Manager']);
         $role->givePermissionTo(Permission::firstOrCreate(['name' => 'View Zones', 'guard_name' => 'web']));
@@ -565,7 +570,7 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
 
         $this->actingAs($user)->postJson(route('zones.fields'), [
             'project_id' => $project->id,
-            'zone_id' => $ntp->id,
+            'zone_id' => $m1->id,
             'ntp_approval_date' => '2026-09-09',
         ])->assertStatus(422);
 

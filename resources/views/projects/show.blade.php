@@ -4253,7 +4253,7 @@
 
     {{-- The NTP approval date is no longer asked for here. Permitting ->
          Installation goes through, and a project with no date waits in Install
-         Pending Document until the funding side files it from the Zones NTP
+         Pending Document until the funding side files it from the Zones M1
          tab - see docs/follow-ups.md. --}}
 
     function escapeMoveHtml(value) {

@@ -124,7 +124,7 @@ class DocumentFollowUpService
 
         /*
          * The NTP approval date. This one is answered by the FUNDING side, from
-         * the Zones NTP tab - not by an Operations dashboard card - so it opens
+         * the Zones M1 tab - not by an Operations dashboard card - so it opens
          * at the move it parks rather than the moment the date goes missing
          * ('opens_on_move'), and it has no card of its own.
          *
@@ -136,7 +136,7 @@ class DocumentFollowUpService
         self::TYPE_NTP_APPROVAL => [
             'label' => 'NTP Approval Follow Up',
             'title' => 'NTP Approval Date',
-            'clears_by' => 'The Funding Manager files the date in the Zones NTP tab',
+            'clears_by' => 'The Funding Manager files the date in the Zones M1 tab',
             'owner_department' => 'Permitting',
             'from_department' => 'Permitting',
             'to_department' => 'Installation',

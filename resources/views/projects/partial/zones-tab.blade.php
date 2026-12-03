@@ -92,27 +92,27 @@
                     <div class="col-lg-8 col-md-12 mb-3 sample-notes-column">
                         @livewire('project.notes-section', ['projectId' => $project->id, 'taskId' => $task->id, 'departmentId' => $project->department_id, 'projectDepartmentId' => $project->department_id, 'ghost' => $ghost, 'viewSource' => 'crm', 'zoneId' => $zone->id, 'projectZoneId' => $currentZoneId, 'sectionTitle' => $zone->name . ' Notes'], key('zone-notes-' . $zone->id))
 
-                        {{-- The fields this zone owns, from config('zones.zone_fields')
-                             (only NTP: the NTP Approval Date), plus the zone's own
-                             approval date when zones.has_approval_date is on (M1, M2).
+                        {{-- Every field this tab collects, from ZoneService::tabFields():
+                             NTP - NTP Submittal Date; M1 - NTP Approval Date + M1
+                             Submittal Date; M2 - M1 Approval Date + M2 Submittal
+                             Date + M2 Approval Date. An approval date is filed in
+                             the zone AFTER the one it approves, but it still belongs
+                             to that zone, so its finance milestones are unchanged.
                              No zone move is gated on any of them. Editable in the
                              project's current zone only, like the notes and files
                              beside it. --}}
                         @php
-                            $zoneFields = app(\App\Services\ZoneService::class)->fieldsFor($zone);
+                            $zoneTabFields = app(\App\Services\ZoneService::class)->tabFields($zone);
                             $followUps = app(\App\Services\DocumentFollowUpService::class);
-                            // A field a chase is waiting on stays writable wherever the
-                            // project's zone is - filing it is what releases the project.
-                            $awaitedFields = collect(array_keys($zoneFields))
-                                ->filter(fn($column) => $followUps->isAwaitingColumn($project, $column))
-                                ->values();
+                            /* A project field a chase is waiting on stays writable wherever
+                               the project's zone is - filing it is what releases the project. */
+                            $awaitedFields = collect($zoneTabFields)
+                                ->filter(fn($field) => $field['kind'] === \App\Services\ZoneService::FIELD_COLUMN
+                                    && $followUps->isAwaitingColumn($project, $field['column']))
+                                ->keys();
                             $canSaveZoneFields = $isCurrentZone || $awaitedFields->isNotEmpty();
-                            $collectsApprovalDate = $zone->collectsApprovalDate();
-                            $zoneApprovalDate = $collectsApprovalDate
-                                ? optional($project->zoneDates->firstWhere('zone_id', $zone->id))->approval_date
-                                : null;
                         @endphp
-                        @if (!empty($zoneFields) || $collectsApprovalDate)
+                        @if (!empty($zoneTabFields))
                             <div class="project-section-panel">
                                 <div class="project-section-header">
                                     <i class="icofont-list me-2"></i>{{ $zone->name }} Fields
@@ -129,41 +129,21 @@
                                         @csrf
                                         <input type="hidden" name="project_id" value="{{ $project->id }}">
                                         <input type="hidden" name="zone_id" value="{{ $zone->id }}">
-                                        @foreach ($zoneFields as $column => $field)
-                                            @php
-                                                $fieldType = $field['type'] ?? 'text';
-                                                $fieldValue = $project->{$column};
-                                                $fieldValue = $fieldType === 'date' && !empty($fieldValue)
-                                                    ? \Illuminate\Support\Carbon::parse($fieldValue)->format('Y-m-d')
-                                                    : $fieldValue;
-                                            @endphp
+                                        @foreach ($zoneTabFields as $input => $field)
                                             <div class="col-sm-6 mb-3">
                                                 <label class="form-label"
-                                                    for="zone-field-{{ $zone->id }}-{{ $column }}">{{ $field['label'] }}</label>
-                                                <input class="form-control" type="{{ $fieldType }}"
-                                                    id="zone-field-{{ $zone->id }}-{{ $column }}"
-                                                    name="{{ $column }}" value="{{ $fieldValue }}"
-                                                    @disabled(!$isCurrentZone && !$awaitedFields->contains($column))>
-                                                @if (!$isCurrentZone && $awaitedFields->contains($column))
+                                                    for="zone-field-{{ $zone->id }}-{{ $input }}">{{ $field['label'] }}</label>
+                                                <input class="form-control" type="{{ $field['type'] }}"
+                                                    id="zone-field-{{ $zone->id }}-{{ $input }}"
+                                                    name="{{ $input }}"
+                                                    value="{{ app(\App\Services\ZoneService::class)->tabFieldValue($project, $field) }}"
+                                                    @disabled(!$isCurrentZone && !$awaitedFields->contains($input))>
+                                                @if (!$isCurrentZone && $awaitedFields->contains($input))
                                                     <small class="text-muted">This project is waiting on this date
                                                         before it can leave its installation lane.</small>
                                                 @endif
                                             </div>
                                         @endforeach
-                                        {{-- The zone's own approval date (zones.has_approval_date),
-                                             kept in project_zone_dates. Filing it can raise a
-                                             finance milestone; editable in the current zone only. --}}
-                                        @if ($collectsApprovalDate)
-                                            <div class="col-sm-6 mb-3">
-                                                <label class="form-label"
-                                                    for="zone-field-{{ $zone->id }}-zone_approval_date">{{ $zone->approvalDateLabel() }}</label>
-                                                <input class="form-control" type="date"
-                                                    id="zone-field-{{ $zone->id }}-zone_approval_date"
-                                                    name="zone_approval_date"
-                                                    value="{{ $zoneApprovalDate ? \Illuminate\Support\Carbon::parse($zoneApprovalDate)->format('Y-m-d') : '' }}"
-                                                    @disabled(!$isCurrentZone)>
-                                            </div>
-                                        @endif
                                         @if ($canSaveZoneFields)
                                             <div class="col-12 d-flex align-items-center gap-2">
                                                 <button type="submit" class="btn btn-primary btn-sm">

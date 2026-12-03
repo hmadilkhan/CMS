@@ -68,7 +68,7 @@ class ZoneController extends Controller
      * Move one project to another zone. The only write this board makes.
      *
      * No zone move is gated on a project field. The NTP Approval Date is filed
-     * from this side's NTP tab (`fields()` below), and filing it is what lets a
+     * from this side's M1 tab (`fields()` below), and filing it is what lets a
      * project out of Install Pending Document - see docs/follow-ups.md.
      */
     public function move(Request $request)
@@ -153,16 +153,17 @@ class ZoneController extends Controller
     }
 
     /**
-     * Save the fields a zone's own tab collects on the project.
+     * Save the fields a zone's own tab collects (ZoneService::tabFields): a
+     * `projects` column from `zones.zone_fields` (M1: NTP Approval Date), a
+     * zone's approval date (M2: M1 and M2 Approval Date) and the zone's own
+     * submittal date. The zone dates live in `project_zone_dates`, keyed by the
+     * zone they are named after - not the tab - so the M1 Approval Date filed
+     * from the M2 tab fires the M1 milestones exactly as before.
      *
-     * Only the zone the project is actually in may be written - every other
-     * zone tab is read-only, exactly as its notes and files are - and only the
-     * columns that zone declares in `config('zones.zone_fields')`, so this
-     * endpoint can never be talked into writing an arbitrary project column.
-     *
-     * A zone with `has_approval_date` also takes its own approval date
-     * (`zone_approval_date`), stored in `project_zone_dates` rather than on the
-     * project, so a new zone needs no new column.
+     * Only the tab of the zone the project is actually in may be written - every
+     * other tab is read-only, exactly as its notes and files are - and only the
+     * fields that tab declares, so this endpoint can never be talked into
+     * writing an arbitrary project column.
      */
     public function fields(Request $request)
     {
@@ -174,81 +175,90 @@ class ZoneController extends Controller
         $project = Project::findOrFail($validated['project_id']);
         $zone = Zone::findOrFail($validated['zone_id']);
 
-        $fields = $this->zones->fieldsFor($zone);
-        $collectsApprovalDate = $zone->collectsApprovalDate();
+        $fields = $this->zones->tabFields($zone);
 
-        if (empty($fields) && ! $collectsApprovalDate) {
+        if (empty($fields)) {
             return $this->fieldsResponse($request, 422, 'This zone has no fields to fill in.');
         }
 
         $followUps = app(DocumentFollowUpService::class);
         $isCurrentZone = (int) $project->zone_id === (int) $zone->id;
 
-        // Every other zone tab is read-only - except for a field a paperwork
-        // chase is actually waiting on. That field is what releases the project
-        // from its parked lane and only this side can file it, so refusing it
-        // because the project sits in another zone would strand the project.
-        $writable = array_filter(
+        // Every other zone tab is read-only - except for a project field a
+        // paperwork chase is actually waiting on. That field is what releases the
+        // project from its parked lane and only this side can file it, so
+        // refusing it because the project sits in another zone would strand the
+        // project. Zone dates follow the plain rule: no chase waits on them.
+        $writable = array_values(array_filter(
             array_keys($fields),
-            fn ($column) => $isCurrentZone || $followUps->isAwaitingColumn($project, $column)
-        );
+            fn ($input) => $isCurrentZone
+                || ($fields[$input]['kind'] === ZoneService::FIELD_COLUMN
+                    && $followUps->isAwaitingColumn($project, $fields[$input]['column']))
+        ));
 
-        // The zone's own approval date follows the plain rule: no chase waits
-        // on it, so only the zone the project is in may file it.
-        $approvalDateWritable = $collectsApprovalDate && $isCurrentZone;
-
-        if ($writable === [] && ! $approvalDateWritable) {
+        if ($writable === []) {
             return $this->fieldsResponse($request, 422, 'Only the zone the project is in can be edited.');
         }
 
-        $updates = [];
+        $values = [];
 
-        foreach ($fields as $column => $field) {
-            if (! $request->has($column) || ! in_array($column, $writable, true)) {
+        foreach ($writable as $input) {
+            if (! $request->has($input)) {
                 continue;
             }
 
-            $value = $this->normalisedFieldValue($request->input($column), $field);
+            $value = $this->normalisedFieldValue($request->input($input), $fields[$input]);
 
-            if ($value === null && $request->filled($column)) {
-                return $this->fieldsResponse($request, 422, 'Please enter a valid '.$field['label'].'.', $column);
+            if ($value === null && $request->filled($input)) {
+                return $this->fieldsResponse($request, 422, 'Please enter a valid '.$fields[$input]['label'].'.', $input);
             }
 
-            $updates[$column] = $value;
+            $values[$input] = $value;
         }
 
-        $approvalDateSubmitted = $approvalDateWritable && $request->has(ZoneService::APPROVAL_DATE_INPUT);
-        $approvalDate = null;
-
-        if ($approvalDateSubmitted) {
-            $approvalDate = $this->normalisedFieldValue($request->input(ZoneService::APPROVAL_DATE_INPUT), ['type' => 'date']);
-
-            if ($approvalDate === null && $request->filled(ZoneService::APPROVAL_DATE_INPUT)) {
-                return $this->fieldsResponse($request, 422, 'Please enter a valid '.$zone->approvalDateLabel().'.', ZoneService::APPROVAL_DATE_INPUT);
-            }
-        }
-
-        if (empty($updates) && ! $approvalDateSubmitted) {
+        if ($values === []) {
             return $this->fieldsResponse($request, 422, 'Nothing to save.');
         }
 
-        if (! empty($updates)) {
-            $project->forceFill($updates)->save();
+        $context = 'from the '.$zone->name.' zone';
+        $columnUpdates = [];
 
-            foreach ($updates as $column => $value) {
-                $this->logFieldChange($project, $fields[$column]['label'], $value, 'from the '.$zone->name.' zone');
+        foreach ($values as $input => $value) {
+            if ($fields[$input]['kind'] === ZoneService::FIELD_COLUMN) {
+                $columnUpdates[$fields[$input]['column']] = $value;
             }
         }
 
-        // Written on every save, like the project dates: a milestone added after
-        // the date was filed fires on the next save of it. Logged only when the
-        // date actually changed.
-        if ($approvalDateSubmitted) {
-            $changed = $approvalDate !== $this->zones->approvalDate($project, $zone);
-            $this->zones->setApprovalDate($project, $zone, $approvalDate);
+        if ($columnUpdates !== []) {
+            $project->forceFill($columnUpdates)->save();
+
+            foreach ($values as $input => $value) {
+                if ($fields[$input]['kind'] === ZoneService::FIELD_COLUMN) {
+                    $this->logFieldChange($project, $fields[$input]['label'], $value, $context);
+                }
+            }
+        }
+
+        foreach ($values as $input => $value) {
+            $field = $fields[$input];
+
+            if ($field['kind'] === ZoneService::FIELD_COLUMN) {
+                continue;
+            }
+
+            $changed = $value !== $this->zones->tabFieldValue($project, $field);
+
+            // An approval date is written on every save, like the project dates:
+            // a milestone added after the date was filed fires on the next save
+            // of it. Either date is logged only when it actually changed.
+            if ($field['kind'] === ZoneService::FIELD_APPROVAL) {
+                $this->zones->setApprovalDate($project, $field['zone'], $value);
+            } else {
+                $this->zones->setSubmittalDate($project, $field['zone'], $value);
+            }
 
             if ($changed) {
-                $this->logFieldChange($project, $zone->approvalDateLabel(), $approvalDate, 'from the '.$zone->name.' zone');
+                $this->logFieldChange($project, $field['label'], $value, $context);
             }
         }
 
@@ -259,7 +269,7 @@ class ZoneController extends Controller
         app(DocumentFollowUpService::class)->sync($project->refresh());
 
         // A finance milestone may wait on one of these dates.
-        app(FinanceMilestoneService::class)->triggerDateMilestones($project, array_keys($updates));
+        app(FinanceMilestoneService::class)->triggerDateMilestones($project, array_keys($columnUpdates));
 
         return $this->fieldsResponse($request, 200, $zone->name.' fields saved.');
     }

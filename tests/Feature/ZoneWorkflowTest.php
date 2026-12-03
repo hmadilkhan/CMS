@@ -475,8 +475,10 @@ class ZoneWorkflowTest extends TestCase
     }
 
     /* ---------------------------------------------------------------------
-     | Zone fields: the NTP tab collects the NTP Approval Date. No zone move is
-     | gated on it - Operations asks for it on Permitting -> Installation.
+     | Zone fields. Since 2026-12-04 a zone's approval is filed in the zone
+     | after it: NTP collects the NTP Submittal Date; M1 the NTP Approval Date +
+     | M1 Submittal Date; M2 the M1 Approval Date + M2 Submittal Date + M2
+     | Approval Date. No zone move is gated on any of them.
      --------------------------------------------------------------------- */
 
     /** A project sitting in the NTP zone, the way the NTP Approval chase leaves it. */
@@ -491,26 +493,58 @@ class ZoneWorkflowTest extends TestCase
         return $project->refresh();
     }
 
-    public function test_the_ntp_tab_carries_the_field_and_only_the_current_zone_may_edit_it(): void
+    /** The whole <input ...> tag carrying this id attribute, however its attributes wrap. */
+    private function inputTag(string $html, string $idAttribute): string
+    {
+        $start = strpos($html, $idAttribute);
+        $this->assertNotFalse($start, 'The input is not on the page.');
+
+        return substr($html, $start, strpos($html, '>', $start) - $start);
+    }
+
+    /** A project sitting in M1, whose tab collects the NTP Approval Date. */
+    private function projectInM1Zone(): Project
     {
         $project = $this->projectInNtpZone();
+        app(ZoneService::class)->move($project, Zone::where('slug', 'm1')->value('id'));
+
+        return $project->refresh();
+    }
+
+    public function test_each_tab_carries_the_fields_the_client_asked_for_in_order(): void
+    {
+        $zones = app(ZoneService::class);
+        $labels = fn (string $slug) => array_column($zones->tabFields(Zone::where('slug', $slug)->firstOrFail()), 'label');
+
+        $this->assertSame([], $labels('pre_ntp'));
+        $this->assertSame(['NTP Submittal Date'], $labels('ntp'));
+        $this->assertSame(['NTP Approval Date', 'M1 Submittal Date'], $labels('m1'));
+        $this->assertSame(['M1 Approval Date', 'M2 Submittal Date', 'M2 Approval Date'], $labels('m2'));
+        $this->assertSame([], $labels('archived'));
+    }
+
+    public function test_the_m1_tab_carries_the_ntp_approval_date_and_only_the_current_zone_may_edit_it(): void
+    {
+        $project = $this->projectInM1Zone();
         $ntpZoneId = Zone::where('slug', 'ntp')->value('id');
-        $input = 'id="zone-field-'.$ntpZoneId.'-ntp_approval_date"';
+        $m1ZoneId = Zone::where('slug', 'm1')->value('id');
+        $input = 'id="zone-field-'.$m1ZoneId.'-ntp_approval_date"';
 
         $html = $this->actingAs($this->fundingManager())
             ->get(route('projects.show', $project->id))
             ->assertOk()
             ->assertSee($input, false)
+            ->assertDontSee('id="zone-field-'.$ntpZoneId.'-ntp_approval_date"', false)
             ->getContent();
 
         $this->assertStringNotContainsString(
             'disabled',
-            substr($html, strpos($html, $input), 200),
-            'The project is in NTP, so its own tab must be editable.'
+            $this->inputTag($html, $input),
+            'The project is in M1, so its own tab must be editable.'
         );
 
-        // Moved on to M1: the NTP tab keeps showing the date, read-only.
-        app(ZoneService::class)->move($project, Zone::where('slug', 'm1')->value('id'));
+        // Moved on to M2: the M1 tab keeps showing the date, read-only.
+        app(ZoneService::class)->move($project, Zone::where('slug', 'm2')->value('id'));
 
         $html = $this->actingAs($this->fundingManager())
             ->get(route('projects.show', $project->id))
@@ -520,14 +554,14 @@ class ZoneWorkflowTest extends TestCase
 
         $this->assertStringContainsString(
             'disabled',
-            substr($html, strpos($html, $input), 200),
+            $this->inputTag($html, $input),
             'A zone the project has left must be read-only.'
         );
     }
 
     public function test_the_zone_fields_endpoint_writes_only_the_zone_the_project_is_in(): void
     {
-        $project = $this->projectInNtpZone();
+        $project = $this->projectInM1Zone();
         $user = $this->fundingManager();
 
         $this->actingAs($user)
@@ -538,7 +572,7 @@ class ZoneWorkflowTest extends TestCase
             ])
             ->assertOk();
 
-        $this->assertSame('2026-08-11', (string) $project->refresh()->ntp_approval_date);
+        $this->assertSame('2026-08-11', substr((string) $project->refresh()->ntp_approval_date, 0, 10));
 
         // The same field, asked for through a zone the project is not in.
         $this->actingAs($user)
@@ -549,27 +583,99 @@ class ZoneWorkflowTest extends TestCase
             ])
             ->assertStatus(422);
 
-        $this->assertSame('2026-08-11', (string) $project->refresh()->ntp_approval_date);
+        // ...and through the NTP tab, which no longer collects it.
+        $project->forceFill(['zone_id' => Zone::where('slug', 'ntp')->value('id')])->save();
+        $this->actingAs($user)
+            ->postJson(route('zones.fields'), [
+                'project_id' => $project->id,
+                'zone_id' => $project->zone_id,
+                'ntp_approval_date' => '2026-09-09',
+            ])
+            ->assertStatus(422);
+
+        $this->assertSame('2026-08-11', substr((string) $project->refresh()->ntp_approval_date, 0, 10));
+    }
+
+    public function test_a_submittal_date_is_kept_per_zone_and_fires_nothing(): void
+    {
+        $project = $this->projectInNtpZone();
+        $ntp = Zone::where('slug', 'ntp')->firstOrFail();
+        $user = $this->fundingManager();
+
+        $this->actingAs($user)
+            ->postJson(route('zones.fields'), [
+                'project_id' => $project->id,
+                'zone_id' => $ntp->id,
+                'zone_ntp_submittal_date' => '2026-12-01',
+            ])
+            ->assertOk();
+
+        $zones = app(ZoneService::class);
+        $this->assertSame('2026-12-01', $zones->submittalDate($project, $ntp));
+        $this->assertNull($zones->approvalDate($project, $ntp));
+        $this->assertSame(0, \App\Models\AccountTransaction::where('project_id', $project->id)->count());
+
+        // Shown in the NTP tab with its value.
+        $this->actingAs($user)
+            ->get(route('projects.show', $project->id))
+            ->assertOk()
+            ->assertSee('NTP Submittal Date')
+            ->assertSee('id="zone-field-'.$ntp->id.'-zone_ntp_submittal_date"', false)
+            ->assertSee('value="2026-12-01"', false);
+
+        // Clearing it stores NULL.
+        $this->actingAs($user)
+            ->postJson(route('zones.fields'), [
+                'project_id' => $project->id,
+                'zone_id' => $ntp->id,
+                'zone_ntp_submittal_date' => '',
+            ])
+            ->assertOk();
+
+        $this->assertNull($zones->submittalDate($project, $ntp));
+    }
+
+    public function test_the_m2_tab_files_m1_and_m2_approval_dates_under_their_own_zones(): void
+    {
+        $project = $this->projectInM1Zone();
+        $m1 = Zone::where('slug', 'm1')->firstOrFail();
+        $m2 = Zone::where('slug', 'm2')->firstOrFail();
+        $zones = app(ZoneService::class);
+        $zones->move($project, $m2->id);
+
+        $this->actingAs($this->fundingManager())
+            ->postJson(route('zones.fields'), [
+                'project_id' => $project->id,
+                'zone_id' => $m2->id,
+                'zone_m1_approval_date' => '2026-12-02',
+                'zone_m2_submittal_date' => '2026-12-03',
+                'zone_m2_approval_date' => '2026-12-04',
+            ])
+            ->assertOk();
+
+        $this->assertSame('2026-12-02', $zones->approvalDate($project, $m1));
+        $this->assertSame('2026-12-03', $zones->submittalDate($project, $m2));
+        $this->assertSame('2026-12-04', $zones->approvalDate($project, $m2));
     }
 
     /**
-     * Reported from production: the Funding Manager moved a project's zone from
-     * M1 back to NTP, the tab offered the date and a Save button - and the date
-     * did not save.
+     * Reported from production: the Funding Manager moved a project's zone back
+     * and the tab offered the date and a Save button - and the date did not
+     * save. Since 2026-12-04 the date lives in M1, so: M1 -> M2 -> back to M1.
      */
-    public function test_a_project_moved_back_to_ntp_can_have_its_date_saved(): void
+    public function test_a_project_moved_back_to_m1_can_have_its_date_saved(): void
     {
-        $project = $this->projectInNtpZone();
+        $project = $this->projectInM1Zone();
         $zones = app(ZoneService::class);
 
-        $zones->move($project, Zone::where('slug', 'm1')->value('id'), 'Funded.');
-        $zones->move($project->refresh(), Zone::where('slug', 'ntp')->value('id'), 'Back for the date.');
+        $zones->move($project, Zone::where('slug', 'm2')->value('id'), 'Funded.');
+        $zones->move($project->refresh(), Zone::where('slug', 'm1')->value('id'), 'Back for the date.');
 
         $project = $project->refresh();
-        $ntpZoneId = Zone::where('slug', 'ntp')->value('id');
-        $this->assertSame($ntpZoneId, (int) $project->zone_id);
+        $m1ZoneId = Zone::where('slug', 'm1')->value('id');
+        $this->assertSame($m1ZoneId, (int) $project->zone_id);
 
-        $input = 'id="zone-field-'.$ntpZoneId.'-ntp_approval_date"';
+        $input = 'id="zone-field-'.$m1ZoneId.'-ntp_approval_date"';
         $html = $this->actingAs($this->fundingManager())
             ->get(route('projects.show', $project->id))
             ->assertOk()
@@ -577,8 +683,8 @@ class ZoneWorkflowTest extends TestCase
 
         $this->assertStringNotContainsString(
             'disabled',
-            substr($html, strpos($html, $input), 200),
-            'The project is back in NTP, so the date must be editable again.'
+            $this->inputTag($html, $input),
+            'The project is back in M1, so the date must be editable again.'
         );
 
         $this->actingAs($this->fundingManager())
@@ -599,7 +705,7 @@ class ZoneWorkflowTest extends TestCase
      */
     public function test_the_fields_form_saves_without_javascript(): void
     {
-        $project = $this->projectInNtpZone();
+        $project = $this->projectInM1Zone();
 
         $this->actingAs($this->fundingManager())
             ->post(route('zones.fields'), [
@@ -615,7 +721,7 @@ class ZoneWorkflowTest extends TestCase
 
     public function test_a_refused_plain_form_post_says_why_instead_of_returning_json(): void
     {
-        $project = $this->projectInNtpZone();
+        $project = $this->projectInM1Zone();
 
         $this->actingAs($this->fundingManager())
             ->post(route('zones.fields'), [

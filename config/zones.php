@@ -49,12 +49,26 @@ return [
      * project is actually in that zone (ZoneController::fields enforces it).
      */
     'zone_fields' => [
-        'ntp' => [
+        // In the M1 tab since 2026-12-04 (was NTP): the client files a zone's
+        // approval in the zone that comes after it, once the approval is in.
+        'm1' => [
             'ntp_approval_date' => [
                 'label' => 'NTP Approval Date',
                 'type' => 'date',
             ],
         ],
+    ],
+
+    /*
+     * Which tab collects a zone's approval date (project_zone_dates), when it is
+     * not the zone's own tab. Keyed by the slug whose date it is, valued by the
+     * slug of the tab that collects it. The date still belongs to its own zone,
+     * so the finance milestones on "M1 Approval Date" fire exactly as before -
+     * only where it is typed changes. Since 2026-12-04 M1's date is filed from
+     * the M2 tab; M2's stays in M2.
+     */
+    'approval_date_tab' => [
+        'm1' => 'm2',
     ],
 
     /*

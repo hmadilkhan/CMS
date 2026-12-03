@@ -278,13 +278,16 @@ class FinanceMilestoneTest extends TestCase
             ['label' => 'Solar Milestone 2', 'trigger_type' => 'zone_date', 'trigger_zone_id' => $this->zone('m2')->id, 'amount_type' => 'percent', 'amount_value' => 30, 'amount_base' => 'solar_tpo_credit', 'payee' => 'others'],
         ]);
         $project = $this->project($option);
-        app(ZoneService::class)->move($project, $m1->id);
+        // Since 2026-12-04 the M1 Approval Date is filed from the M2 tab, once
+        // the project is in M2. It is still M1's date, so it fires M1's rows.
+        $m2 = $this->zone('m2');
+        app(ZoneService::class)->move($project, $m2->id);
 
         $this->actingAs($this->fundingManager())
             ->postJson(route('zones.fields'), [
                 'project_id' => $project->id,
-                'zone_id' => $m1->id,
-                'zone_approval_date' => '2026-11-10',
+                'zone_id' => $m2->id,
+                'zone_m1_approval_date' => '2026-11-10',
             ])
             ->assertOk();
 
@@ -300,8 +303,8 @@ class FinanceMilestoneTest extends TestCase
         $this->actingAs($this->fundingManager())
             ->postJson(route('zones.fields'), [
                 'project_id' => $project->id,
-                'zone_id' => $m1->id,
-                'zone_approval_date' => '2026-11-12',
+                'zone_id' => $m2->id,
+                'zone_m1_approval_date' => '2026-11-12',
             ])
             ->assertOk();
 
@@ -318,7 +321,7 @@ class FinanceMilestoneTest extends TestCase
             ->postJson(route('zones.fields'), [
                 'project_id' => $project->id,
                 'zone_id' => $this->zone('m2')->id,
-                'zone_approval_date' => '2026-11-10',
+                'zone_m2_approval_date' => '2026-11-10',
             ])
             ->assertStatus(422);
 
@@ -598,12 +601,13 @@ class FinanceMilestoneTest extends TestCase
         $this->assertSame(['deal_review', 'solar_tpo_m1'], $complete->milestones()->pluck('key')->all());
     }
 
-    public function test_the_m1_tab_shows_its_approval_date(): void
+    public function test_the_m2_tab_shows_the_m1_approval_date(): void
     {
         $option = $this->financeOption([]);
         $project = $this->project($option);
         $m1 = $this->zone('m1');
-        app(ZoneService::class)->move($project, $m1->id);
+        $m2 = $this->zone('m2');
+        app(ZoneService::class)->move($project, $m2->id);
         app(ZoneService::class)->setApprovalDate($project, $m1, '2026-11-10');
 
         Role::firstOrCreate(['name' => 'Service Manager']);
@@ -614,7 +618,8 @@ class FinanceMilestoneTest extends TestCase
             ->get(route('projects.show', $project->id))
             ->assertOk()
             ->assertSee('M1 Approval Date')
-            ->assertSee('id="zone-field-'.$m1->id.'-zone_approval_date"', false)
+            ->assertSee('id="zone-field-'.$m2->id.'-zone_m1_approval_date"', false)
+            ->assertDontSee('id="zone-field-'.$m1->id.'-zone_m1_approval_date"', false)
             ->assertSee('value="2026-11-10"', false);
     }
 

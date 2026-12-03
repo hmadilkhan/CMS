@@ -39,7 +39,7 @@
                     @enderror
                 </div>
                 {{-- NTP Approval Date is not a Deal Review field any more: the funding
-                     side owns it, and collects it in the Zones NTP tab and on the
+                     side owns it, and collects it in the Zones M1 tab and on the
                      NTP -> M1 zone move. See docs/zones.md. --}}
                 <div class="col-sm-4 ">
                     <label for="hoa" class="form-label">HOA</label>

@@ -87,7 +87,7 @@ It is now the fourth chase, and the only one whose document arrives from
 - The move goes through. The project lands in **31 Install Pending Document**
   (the MPU lane) instead of the lane the user picked, and that lane is closed to
   manual moves, so it waits there.
-- The **Funding Manager files the date in the Zones NTP tab**
+- The **Funding Manager files the date in the Zones M1 tab**
   (`ZoneController::fields`, `config('zones.zone_fields')`). That write calls
   `DocumentFollowUpService::sync()`, which resolves the chase and releases the
   project into **12 Install Not Scheduled**, e-mailing the assignee like every
@@ -328,7 +328,7 @@ project can be parked at all.
 **The NTP chase cannot be answered from the dashboard endpoint.** Its
 `value_options` is empty, so `DocumentFollowUpController::update()`'s
 `Rule::in($config['value_options'])` refuses every value - which is the intended
-dead end: the date is filed from the Zones NTP tab and nowhere else. Give it
+dead end: the date is filed from the Zones M1 tab and nowhere else. Give it
 options and it becomes answerable from Operations again.
 
 **Two files sections come from one component.** `EnhancedFilesSection` renders
@@ -353,7 +353,7 @@ section is a read-only list again. The upload goes through the same
 it is filed, logged, cleared and released identically; when the project leaves
 its parked lane the page reloads so the lane badge and move bar are current.
 MPU and NTP needed nothing: the meter spot result is a department field on the
-project page, and the NTP date is the Zones NTP tab.
+project page, and the NTP date is the Zones M1 tab.
 
 **The field flip is logged like every other step**, in both directions. It writes
 a `document_follow_up_field_answered` activity event and a

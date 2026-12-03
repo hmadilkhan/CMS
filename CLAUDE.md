@@ -342,7 +342,7 @@ live in `TYPES`. Covered by `OpenFollowUpsStripTest`.
 A **fourth chase** rides the same Permitting → Installation move: the NTP
 approval date. It used to be a refusal answered by a date input in the move
 modal; the move now goes through, the project waits in Install Pending Document,
-and the **Funding Manager files the date from the Zones NTP tab**, which releases
+and the **Funding Manager files the date from the Zones M1 tab**, which releases
 it. It is the only chase whose document comes from outside Operations, so it has
 no dashboard card and opens at the move rather than when the date goes missing.
 
@@ -521,7 +521,7 @@ a department move never overrides one. (Until 2026-12-03 Deal Review enrolled it
 and Site Survey promoted it to NTP; both dropped at the client's request,
 projects already on the board left as they were.) **No zone move is gated
 on a project field.** The **NTP Approval Date** left the Deal Review department
-fields: the NTP zone tab is now the only place it is collected, and filing it
+fields: the M1 zone tab is now the only place it is collected, and filing it
 there is what releases a project parked in Install Pending Document by the
 Permitting → Installation move — see `docs/follow-ups.md`. The board is the
 **Zones tab of the projects page** (`Operational | Zones` switch at top centre) —

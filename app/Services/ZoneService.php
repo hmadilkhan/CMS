@@ -22,8 +22,12 @@ use Illuminate\Support\Facades\DB;
  */
 class ZoneService
 {
-    /** The form input a zone tab posts its own approval date under. */
-    public const APPROVAL_DATE_INPUT = 'zone_approval_date';
+    /** What a tab field writes: a `projects` column, or a zone's row in project_zone_dates. */
+    public const FIELD_COLUMN = 'column';
+
+    public const FIELD_APPROVAL = 'approval_date';
+
+    public const FIELD_SUBMITTAL = 'submittal_date';
 
     /** Zones in board order, memoised for the request. */
     private ?Collection $zones = null;
@@ -201,9 +205,111 @@ class ZoneService
     /** The project's own approval date for a zone, as Y-m-d, or null. */
     public function approvalDate(Project $project, Zone $zone): ?string
     {
+        return $this->zoneDate($project, $zone, self::FIELD_APPROVAL);
+    }
+
+    /** The date the project's paperwork for a zone was submitted, as Y-m-d, or null. */
+    public function submittalDate(Project $project, Zone $zone): ?string
+    {
+        return $this->zoneDate($project, $zone, self::FIELD_SUBMITTAL);
+    }
+
+    /** File (or clear, with null) a zone's submittal date. A record only: nothing fires on it. */
+    public function setSubmittalDate(Project $project, Zone $zone, ?string $date): void
+    {
+        ProjectZoneDate::updateOrCreate(
+            ['project_id' => $project->id, 'zone_id' => $zone->id],
+            ['submittal_date' => $date]
+        );
+    }
+
+    /**
+     * Every field a zone's tab collects, in the order the tab shows them, keyed
+     * by the form input it posts under:
+     *
+     *  1. the `projects` columns in `zones.zone_fields` (M1: NTP Approval Date);
+     *  2. an earlier zone's approval date that `zones.approval_date_tab` sends
+     *     to this tab (M2: M1 Approval Date);
+     *  3. this zone's own submittal date (`has_submittal_date`);
+     *  4. this zone's own approval date, unless it is collected elsewhere.
+     *
+     * A zone date always belongs to the zone it is named after (`zone`), not to
+     * the tab showing it, so moving where a date is typed never changes which
+     * finance milestone it fires.
+     *
+     * @return array<string, array{kind: string, label: string, type: string, column?: string, zone?: Zone}>
+     */
+    public function tabFields(Zone $tab): array
+    {
+        $fields = [];
+
+        foreach ($this->fieldsFor($tab) as $column => $field) {
+            $fields[$column] = [
+                'kind' => self::FIELD_COLUMN,
+                'column' => $column,
+                'label' => $field['label'] ?? $column,
+                'type' => $field['type'] ?? 'text',
+            ];
+        }
+
+        foreach ($this->movableZones() as $zone) {
+            if ($zone->id !== $tab->id && $zone->collectsApprovalDate() && $this->approvalTabSlug($zone) === $tab->slug) {
+                $fields[$this->zoneDateInput($zone, self::FIELD_APPROVAL)] = $this->zoneDateField($zone, self::FIELD_APPROVAL);
+            }
+        }
+
+        if ($tab->collectsSubmittalDate()) {
+            $fields[$this->zoneDateInput($tab, self::FIELD_SUBMITTAL)] = $this->zoneDateField($tab, self::FIELD_SUBMITTAL);
+        }
+
+        if ($tab->collectsApprovalDate() && $this->approvalTabSlug($tab) === $tab->slug) {
+            $fields[$this->zoneDateInput($tab, self::FIELD_APPROVAL)] = $this->zoneDateField($tab, self::FIELD_APPROVAL);
+        }
+
+        return $fields;
+    }
+
+    /** What a tab field holds for this project now, as stored (Y-m-d for a date). */
+    public function tabFieldValue(Project $project, array $field): ?string
+    {
+        if ($field['kind'] === self::FIELD_COLUMN) {
+            $value = $project->{$field['column']};
+
+            return $field['type'] === 'date' && ! empty($value)
+                ? Carbon::parse($value)->format('Y-m-d')
+                : ($value === null ? null : (string) $value);
+        }
+
+        return $this->zoneDate($project, $field['zone'], $field['kind']);
+    }
+
+    /** The slug of the tab that collects a zone's approval date. */
+    private function approvalTabSlug(Zone $zone): string
+    {
+        return (string) config('zones.approval_date_tab.'.$zone->slug, $zone->slug);
+    }
+
+    /** `zone_m1_approval_date`, `zone_ntp_submittal_date`, ... */
+    private function zoneDateInput(Zone $zone, string $kind): string
+    {
+        return 'zone_'.$zone->slug.'_'.$kind;
+    }
+
+    private function zoneDateField(Zone $zone, string $kind): array
+    {
+        return [
+            'kind' => $kind,
+            'zone' => $zone,
+            'label' => $kind === self::FIELD_APPROVAL ? $zone->approvalDateLabel() : $zone->submittalDateLabel(),
+            'type' => 'date',
+        ];
+    }
+
+    private function zoneDate(Project $project, Zone $zone, string $kind): ?string
+    {
         $date = ProjectZoneDate::where('project_id', $project->id)
             ->where('zone_id', $zone->id)
-            ->value('approval_date');
+            ->value($kind);
 
         return $date ? Carbon::parse($date)->format('Y-m-d') : null;
     }
