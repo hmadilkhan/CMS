@@ -513,9 +513,13 @@ Quick orientation: `app/Services/ZoneService.php` is the whole brain;
 `project_files`. On a project page the Zones section lives **inside the Project
 Activity tab**, under the department section and styled from the same CSS, with
 a tab for **every** zone — but only the current zone's tab is editable, the rest
-are read-only. Only two zone changes are automatic (Deal
-Review → Pre NTP, Site Survey → NTP while still in Pre NTP) — everything else is
-a manual move and a department move never overrides one. **No zone move is gated
+are read-only. A project enters Zones only once **Engineering is complete**:
+the Engineering → Permitting move enrolls it at Pre NTP (the department it LEFT
+is checked, so coming back into Permitting does not). The NTP Approval chase on
+Permitting → Installation lifts it to NTP; everything else is a manual move and
+a department move never overrides one. (Until 2026-12-03 Deal Review enrolled it
+and Site Survey promoted it to NTP; both dropped at the client's request,
+projects already on the board left as they were.) **No zone move is gated
 on a project field.** The **NTP Approval Date** left the Deal Review department
 fields: the NTP zone tab is now the only place it is collected, and filing it
 there is what releases a project parked in Install Pending Document by the
@@ -784,7 +788,7 @@ the user has never seen is on.
   on it in `via()` (the bell/`database` entry always goes). `acceptance_review_sent`
   is a direct send in `ProjectController`, gated the same way.
 - **Which templates appear:** those flagged `'per_user' => true` in
-  `config/notification_templates.php` (9 today). `acceptance_review_status`
+  `config/notification_templates.php` (10 today). `acceptance_review_status`
   (fixed engineering@ address) and `finance_milestone_triggered` (recipient list)
   go to no user, so they have no switch and always send. **A new template that
   goes to one user must be flagged `per_user` AND its notification must call
@@ -797,6 +801,14 @@ the user has never seen is on.
   everything); users who had it ON start with none opted out.
 - Before this, only the @mention email honoured the old toggle; the other
   user-facing emails ignored it.
+
+**Project Ready for NTP Submittal** (`ntp_submittal_ready`, per user): the
+first time a project's Permit Approval Date is entered, every Funding Manager
+gets "Project Ready for NTP Submittal - <project>" / "<project> is ready for NTP
+submittal - <finance option>". Sent from `ProjectDateChangeNotifier`
+(`notifyFundingManagers`, before the sales-person check so a project with no
+sales person still sends it); a revised or removed date sends nothing. Covered
+by `NtpSubmittalReadyEmailTest`.
 
 ## Email template tags — per record, not per email
 

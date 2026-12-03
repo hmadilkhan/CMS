@@ -85,6 +85,21 @@ return [
             .'<p>If anything here looks incorrect, please reply to this email or reach out to the project team.</p>',
     ],
 
+    'ntp_submittal_ready' => [
+        'per_user' => true,
+        'name' => 'Project Ready for NTP Submittal',
+        'group' => 'Projects',
+        'description' => 'Sent to every Funding Manager when a project\'s Permit Approval Date is first entered. A revised date does not send it again.',
+        'records' => ['project', 'customer'],
+        'placeholders' => [
+            'recipient_name' => 'Name of the Funding Manager receiving the email',
+            'finance_option' => 'The deal\'s finance option, e.g. Cash or Prepaid PPA',
+        ],
+        'subject' => 'Project Ready for NTP Submittal - {project_name}',
+        'body' => '<p>{project_name} is ready for NTP submittal - {finance_option}</p>'
+            .'<p><a href="{project_url}">View Project</a></p>',
+    ],
+
     'note_mentioned' => [
         'per_user' => true,
         'name' => 'Mentioned in a Project Note',
