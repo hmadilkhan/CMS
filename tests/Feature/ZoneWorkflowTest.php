@@ -671,4 +671,48 @@ class ZoneWorkflowTest extends TestCase
             ->assertSee('Utility Company')
             ->assertDontSee('NTP Approval Date');
     }
+    /**
+     * Reported from production: a Funding-Manager-only user had no Dashboard
+     * link, though they hold the Dashboard permission. The Zones-only sidebar
+     * now carries it, still behind that permission.
+     */
+    public function test_a_funding_manager_only_user_gets_the_dashboard_link_when_permitted(): void
+    {
+        $this->projectFixture();
+        $user = $this->fundingManager();
+
+        $this->actingAs($user)->get(route('projects.index'))
+            ->assertOk()
+            ->assertDontSee('<span>Dashboard</span>', false);
+
+        $user->givePermissionTo(Permission::firstOrCreate(['name' => 'Dashboard']));
+
+        $this->actingAs($user->fresh())->get(route('projects.index'))
+            ->assertOk()
+            ->assertSee('<span>Dashboard</span>', false);
+    }
+
+    /** Reported from production: the Funding Manager could not be @mentioned. */
+    public function test_a_funding_manager_can_be_mentioned_in_notes(): void
+    {
+        $project = $this->projectFixture();
+        $manager = $this->fundingManager();
+        \App\Models\Employee::create([
+            'name' => 'Funding Person',
+            'code' => 'EMP-FUND',
+            'email' => 'funding.person@example.com',
+            'phone' => '555-444-4445',
+            'user_id' => $manager->id,
+        ]);
+
+        $this->actingAs($manager);
+
+        $employees = Livewire::test(\App\Livewire\Project\NotesSection::class, [
+            'projectId' => $project->id,
+            'departmentId' => $project->department_id,
+            'projectDepartmentId' => $project->department_id,
+        ])->get('employees');
+
+        $this->assertContains($manager->id, array_column($employees, 'id'));
+    }
 }

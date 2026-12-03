@@ -12,8 +12,15 @@
 
         <ul class="menu-list flex-grow-1 mt-3">
             @if (auth()->user()->isZoneOnlyUser())
-            {{-- A Funding-Manager-only user has no Operations side at all:
-                 Zones is their whole application. --}}
+            {{-- A Funding-Manager-only user has no Operations side: Zones is
+                 their main screen. The Dashboard still follows its permission,
+                 as it does for every other role. --}}
+            @can('Dashboard')
+            <li class="collapsed">
+                <a class="m-link {{ Route::currentRouteName() == 'dashboard' ? 'active' : '' }}" href="{{route('dashboard')}}">
+                    <i class="icofont-home fs-5"></i> <span>Dashboard</span> <span class=" ms-auto text-end fs-5"></span></a>
+            </li>
+            @endcan
             <li class="collapsed">
                 <a class="m-link {{ request('tab') === 'zones' ? 'active' : '' }}" href="{{ route('projects.index', ['tab' => 'zones']) }}">
                     <i class="icofont-layers fs-5"></i> <span>Zones</span> <span class=" ms-auto text-end fs-5"></span>

@@ -62,7 +62,10 @@ class NotesSection extends Component
             ->where(function ($query) use ($salesPartner) {
                 $query->where(function ($staff) {
                     $staff->whereHas('roles', function ($q) {
-                        $q->whereIn('name', ['Manager', 'Sub-Contractor Manager', 'Employee', 'Super Admin']);
+                        $q->whereIn('name', [
+                            'Manager', 'Sub-Contractor Manager', 'Employee', 'Super Admin',
+                            config('zones.role', 'Funding Manager'),
+                        ]);
                     })
                     ->whereExists(function ($q) {
                         $q->select(DB::raw(1))
