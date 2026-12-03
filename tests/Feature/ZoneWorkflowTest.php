@@ -126,11 +126,17 @@ class ZoneWorkflowTest extends TestCase
         $this->assertCount(5, $zones->movableZones(), 'The archive stays a valid move destination.');
     }
 
-    public function test_reaching_deal_review_enrolls_the_project_at_pre_ntp(): void
+    /*
+     | Entry: Engineering complete (Engineering -> Permitting) enrolls a project
+     | with no zone at Pre NTP. Until 2026-12-03 Deal Review enrolled it and Site
+     | Survey promoted it to NTP; both were dropped at the client's request.
+     */
+
+    public function test_engineering_to_permitting_enrolls_the_project_at_pre_ntp(): void
     {
         $project = $this->projectFixture();
 
-        app(ZoneService::class)->handleDepartmentArrival($project, 1);
+        app(ZoneService::class)->handleDepartmentArrival($project, 4, 3);
 
         $this->assertSame('Pre NTP', $project->refresh()->zone->name);
         $this->assertDatabaseHas('project_zone_movements', [
@@ -140,15 +146,39 @@ class ZoneWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_reaching_site_survey_promotes_a_pre_ntp_project_to_ntp(): void
+    public function test_deal_review_site_survey_and_engineering_no_longer_enroll_a_project(): void
     {
         $project = $this->projectFixture();
         $zones = app(ZoneService::class);
 
+        // Created in Deal Review, then worked forward up to Engineering.
         $zones->handleDepartmentArrival($project, 1);
-        $zones->handleDepartmentArrival($project->refresh(), 2);
+        $zones->handleDepartmentArrival($project->refresh(), 2, 1);
+        $zones->handleDepartmentArrival($project->refresh(), 3, 2);
 
-        $this->assertSame('NTP', $project->refresh()->zone->name);
+        $this->assertNull($project->refresh()->zone_id);
+    }
+
+    public function test_site_survey_no_longer_promotes_a_pre_ntp_project_to_ntp(): void
+    {
+        $project = $this->projectFixture();
+        $zones = app(ZoneService::class);
+
+        // One already on the board from before the change.
+        $zones->enroll($project);
+        $zones->handleDepartmentArrival($project->refresh(), 2, 1);
+
+        $this->assertSame('Pre NTP', $project->refresh()->zone->name);
+    }
+
+    public function test_coming_back_into_permitting_does_not_enroll_a_project(): void
+    {
+        $project = $this->projectFixture();
+
+        // Installation -> Permitting is a move back, not Engineering complete.
+        app(ZoneService::class)->handleDepartmentArrival($project, 4, 5);
+
+        $this->assertNull($project->refresh()->zone_id);
     }
 
     public function test_a_department_move_never_pulls_a_manually_moved_zone_backwards(): void
@@ -158,20 +188,22 @@ class ZoneWorkflowTest extends TestCase
         $user = $this->fundingManager();
         $this->actingAs($user);
 
-        $zones->handleDepartmentArrival($project, 1);
+        $zones->handleDepartmentArrival($project, 4, 3);
         $zones->move($project->refresh(), Zone::where('slug', 'm1')->value('id'), 'Funding approved.');
 
-        // The project bounces back into Site Survey: its zone must not follow.
-        $zones->handleDepartmentArrival($project->refresh(), 2);
+        // The project goes back to Engineering and forward again: its zone stays.
+        $zones->handleDepartmentArrival($project->refresh(), 3, 4);
+        $zones->handleDepartmentArrival($project->refresh(), 4, 3);
 
         $this->assertSame('M1', $project->refresh()->zone->name);
     }
 
-    public function test_a_project_that_never_reached_an_entry_department_stays_out_of_zones(): void
+    public function test_a_project_that_never_made_the_entry_move_stays_out_of_zones(): void
     {
         $project = $this->projectFixture(5);
 
-        app(ZoneService::class)->handleDepartmentArrival($project, 5);
+        app(ZoneService::class)->handleDepartmentArrival($project, 5, 4);
+        app(ZoneService::class)->handleDepartmentArrival($project->refresh(), 4);
 
         $this->assertNull($project->refresh()->zone_id);
     }
@@ -179,7 +211,7 @@ class ZoneWorkflowTest extends TestCase
     public function test_an_enrolled_project_page_shows_a_tab_for_every_zone(): void
     {
         $project = $this->projectFixture();
-        app(ZoneService::class)->handleDepartmentArrival($project, 1);
+        app(ZoneService::class)->enroll($project);
 
         $response = $this->actingAs($this->fundingManager())
             ->get(route('projects.show', $project->id));
@@ -198,7 +230,7 @@ class ZoneWorkflowTest extends TestCase
         $zones = app(ZoneService::class);
         $this->actingAs($this->fundingManager());
 
-        $zones->handleDepartmentArrival($project, 1);
+        $zones->enroll($project);
         $zones->move($project->refresh(), Zone::where('slug', 'm1')->value('id'));
 
         $html = $this->actingAs($this->fundingManager())
@@ -262,10 +294,10 @@ class ZoneWorkflowTest extends TestCase
     {
         $project = $this->projectFixture();
         $zones = app(ZoneService::class);
-        $zones->handleDepartmentArrival($project, 1);
+        $zones->enroll($project);
 
         $archived = $this->projectFixture();
-        $zones->handleDepartmentArrival($archived, 1);
+        $zones->enroll($archived);
         $this->actingAs($this->fundingManager());
         $zones->move($archived->refresh(), $zones->archiveZone()->id);
 
@@ -316,7 +348,7 @@ class ZoneWorkflowTest extends TestCase
         $middle->customer->update(['sold_date' => '2025-01-09']);
 
         foreach ([$newest, $oldest, $middle] as $project) {
-            $zones->handleDepartmentArrival($project, 1);
+            $zones->enroll($project);
         }
 
         $board = $this->actingAs($this->fundingManager())
@@ -338,7 +370,7 @@ class ZoneWorkflowTest extends TestCase
     public function test_the_move_endpoint_records_the_move_and_rejects_a_no_op(): void
     {
         $project = $this->projectFixture();
-        app(ZoneService::class)->handleDepartmentArrival($project, 1);
+        app(ZoneService::class)->enroll($project);
         $user = $this->fundingManager();
         $m2 = Zone::where('slug', 'm2')->first();
 
@@ -369,7 +401,7 @@ class ZoneWorkflowTest extends TestCase
     public function test_zone_notes_are_stored_apart_from_department_notes(): void
     {
         $project = $this->projectFixture();
-        app(ZoneService::class)->handleDepartmentArrival($project, 1);
+        app(ZoneService::class)->enroll($project);
         $project->refresh();
 
         $this->actingAs($this->fundingManager());
@@ -396,7 +428,7 @@ class ZoneWorkflowTest extends TestCase
     public function test_only_the_current_zone_tab_is_editable(): void
     {
         $project = $this->projectFixture();
-        app(ZoneService::class)->handleDepartmentArrival($project, 1);
+        app(ZoneService::class)->enroll($project);
         $project->refresh();
 
         $this->actingAs($this->fundingManager());
@@ -447,14 +479,14 @@ class ZoneWorkflowTest extends TestCase
      | gated on it - Operations asks for it on Permitting -> Installation.
      --------------------------------------------------------------------- */
 
-    /** A project sitting in the NTP zone, the way the promotion rule leaves it. */
+    /** A project sitting in the NTP zone, the way the NTP Approval chase leaves it. */
     private function projectInNtpZone(): Project
     {
         $project = $this->projectFixture();
         $zones = app(ZoneService::class);
 
-        $zones->handleDepartmentArrival($project, 1);
-        $zones->handleDepartmentArrival($project->refresh(), 2);
+        $zones->enroll($project);
+        $zones->ensureAtLeast($project->refresh(), 'ntp');
 
         return $project->refresh();
     }
@@ -637,7 +669,7 @@ class ZoneWorkflowTest extends TestCase
     public function test_a_zone_with_no_fields_of_its_own_saves_nothing(): void
     {
         $project = $this->projectFixture();
-        app(ZoneService::class)->handleDepartmentArrival($project, 1);
+        app(ZoneService::class)->enroll($project);
 
         // Pre NTP declares no fields, so its tab has nothing to write.
         $this->actingAs($this->fundingManager())

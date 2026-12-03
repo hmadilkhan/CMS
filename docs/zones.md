@@ -10,7 +10,7 @@ Reference for the Zones module — the funding-side pipeline built for the
 A zone says where the *funding* side has a project. It runs **beside** the
 department pipeline and never writes to it: a project can be in the Permitting
 department and the M1 zone at the same time, and neither one moves the other
-(with the two exceptions in §3).
+(with the exceptions in §3).
 
 Five zones, seeded by migration and not managed from the UI:
 
@@ -39,7 +39,7 @@ historic backlog is exactly that, by decision — see §4.
 |---|---|
 | The whole brain | `app/Services/ZoneService.php` |
 | Board, move + zone-fields endpoints | `app/Http/Controllers/ZoneController.php` |
-| Config (entry, promotion, zone fields, move gate, archive, role) | `config/zones.php` |
+| Config (entry, follow-up zones, zone fields, archive, role) | `config/zones.php` |
 | Lanes | `zones` table, `App\Models\Zone` |
 | Current zone | `projects.zone_id`, `projects.zone_entered_at` |
 | History | `project_zone_movements`, `App\Models\ProjectZoneMovement` |
@@ -57,31 +57,48 @@ historic backlog is exactly that, by decision — see §4.
 
 ## 3. How a project gets its zone
 
-Exactly **two** things happen on their own. Everything else is the Funding
-Manager pressing Move.
+Exactly **one** thing happens on a department move. Everything else is the
+NTP Approval chase (below) or the Funding Manager pressing Move.
 
-1. **Entry.** A project reaching **Deal Review** (`config('zones.entry')`) with
-   no zone yet is enrolled at **Pre NTP**.
-2. **Promotion.** A project reaching **Site Survey**
-   (`config('zones.promotion')`) **while still in Pre NTP** is promoted to
-   **NTP**.
+**Entry — Engineering complete.** A project moving from **Engineering** into
+**Permitting** (`config('zones.entry')`: `from_department_id` 3 →
+`department_id` 4) with no zone yet is enrolled at **Pre NTP**. Departments are
+worked in order, so every project makes this move once on its way forward.
 
-Rule 2 is deliberately one-directional. Once the Funding Manager has moved a
-project on to M1 or M2, a department move can never pull its zone backwards —
-the manual decision outranks the pipeline. `handleDepartmentArrival()` is the
-single entry point for both rules and is safe to call after any department
-change.
+- A project moving **back** into Permitting (from Installation) is not
+  "Engineering complete" and is left alone — which is why the rule checks the
+  department the project LEFT, not only the one it reached.
+- A project that already has a zone is never touched: a department move can
+  never pull a zone backwards, and the Funding Manager's manual decision
+  outranks the pipeline.
+- **NTP** then comes from the Permitting → Installation move: when it parks the
+  project for the NTP Approval Date, `enterForFollowUp()` lifts it from Pre NTP
+  to NTP (see §7 and `docs/follow-ups.md`). Otherwise the Funding Manager moves
+  it.
 
-One extra case lives inside the promotion branch: a project created *straight
-into* Site Survey (the intake form can do that) never passed the entry rule, so
-it enters at NTP rather than staying outside the module forever.
+**Changed 2026-12-03 at the client's request.** Before, a project was enrolled
+at Pre NTP on reaching **Deal Review**, promoted to NTP on reaching **Site
+Survey**, and a project created straight into Site Survey entered at NTP. All
+three are gone: the funding board starts once Engineering is complete.
 
-Hook points (all call `ZoneService::handleDepartmentArrival`):
+The projects the old rules had put on the board early were then taken off by a
+one-off cleanup, `php artisan zones:remove-before-engineering [--dry-run]
+[--except=<id> ...]` (`RemoveProjectsBeforeEngineeringFromZones`): a project
+in Deal Review / Site Survey / Engineering that has **never** had a task in
+Permitting or beyond loses its zone, and its zone history and zone
+activity-log entries are deleted (the client asked for the logs to go too).
+It leaves alone any project that was past Engineering once (it stays on the
+board, wherever it went after), any project with zone notes, files or dates
+(listed for a person to decide), and the ids given with `--except`. A removed
+project comes back at Pre NTP by the entry rule when it reaches Permitting.
+Run on production on 2026-12-03 with `--except=640` (Kevin-Rodriguez, which
+the Funding Manager was working that day).
 
-- `ProjectController::store()` — new project, department 1.
-- `CustomerController::store()` — project created with the customer, department 1.
-- `IntakeFormController::store()` — department 1 or 2 depending on `schedule_survey`.
-- `ProjectController::moveProject()` — after the department move commits.
+Hook point: `ProjectController::moveProject()` calls
+`ZoneService::handleDepartmentArrival($project, $to, $from)` after the
+department move commits. Project creation (`ProjectController::store()`,
+`CustomerController::store()`, `IntakeFormController::store()`) no longer calls
+it — a new project is never in Permitting.
 
 The legacy `ProjectController::projectMove()` has **no** hook; its route is
 commented out and it is dead code.
@@ -121,10 +138,9 @@ What it deliberately does not do:
 
 - **It never touches a project that already has a zone**, so a placement the
   Funding Manager made by hand outranks it, as everywhere else in this module.
-- **It changes nothing about how projects are enrolled from now on.** The two
-  rules in §3 are untouched: a new project still enters at Deal Review and is
-  still promoted at Site Survey, and reaching Permitting still moves no zone.
-  Run the catch-up once; new work carries on as before.
+- **It changes nothing about how projects are enrolled from now on.** That is
+  the entry rule in §3 (Engineering → Permitting enters at Pre NTP), not this
+  mapping. Run the catch-up once; new work carries on by the rule.
 
 `zone_entered_at` is set from the first task opened in the project's current
 department, not from the moment the command ran, so the board's "in this zone"

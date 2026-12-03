@@ -143,9 +143,8 @@ class ProjectController extends Controller
             $project->load('customer');
             app(AhjRegistryService::class)->assignToProject($project);
             app(FinanceMilestoneService::class)->triggerProjectCreated($project);
-            // A new project lands in Deal Review, which is what pulls it into
-            // the Zones module at Pre NTP.
-            app(ZoneService::class)->handleDepartmentArrival($project, 1);
+            // No zone yet: a project enters Zones only once Engineering is
+            // done (Engineering -> Permitting) - see moveProject().
 
             return response()->json(['status' => 200, 'messsage' => 'Project created successfully']);
         } catch (\Throwable $th) {
@@ -984,12 +983,12 @@ class ProjectController extends Controller
             DB::commit();
 
             // The zone side only ever reacts to a department arrival; it never
-            // writes back. A project already moved on by the Funding Manager is
-            // left where it is.
+            // writes back. Engineering -> Permitting (Engineering complete)
+            // enrolls a project with no zone at Pre NTP; nothing else does.
             $zones = app(ZoneService::class);
 
             if (! $sameDepartment) {
-                $zones->handleDepartmentArrival($project->refresh(), (int) $request->departmentId);
+                $zones->handleDepartmentArrival($project->refresh(), (int) $request->departmentId, (int) $currentDepartmentId);
             }
 
             // A chase the funding side has to answer moves the project onto that

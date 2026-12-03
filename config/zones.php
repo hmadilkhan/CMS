@@ -4,28 +4,29 @@
  * The Zones module. Zones are a second, funding-side pipeline that runs beside
  * the department pipeline without touching it - see docs/zones.md.
  *
- * Only two moves happen on their own; every other zone change is the Funding
+ * Only one move happens on its own (the entry below), plus the NTP move a
+ * parked NTP Approval chase makes; every other zone change is the Funding
  * Manager's manual decision and is never overridden by a department move.
  */
 return [
     /*
-     * The one department that pulls a project into the module. A project
-     * landing in Deal Review with no zone yet enters at Pre NTP.
+     * The one move that pulls a project into the module: Engineering is done,
+     * i.e. the project moves from Engineering into Permitting, and it has no
+     * zone yet - it enters at Pre NTP. Departments are worked in order, so
+     * every project passes this move once on its way forward. A project that
+     * comes BACK into Permitting (from Installation) is not "Engineering done"
+     * and is left alone.
+     *
+     * Until 2026-12-03 the entry was Deal Review, and reaching Site Survey
+     * promoted Pre NTP -> NTP automatically. Both were dropped at the client's
+     * request: the funding board starts once Engineering is complete, and a
+     * project reaches NTP through the NTP Approval chase (follow_up_zones) or
+     * the Funding Manager's own move.
      */
     'entry' => [
-        'department_id' => 1,   // Deal Review
+        'from_department_id' => 3,  // Engineering
+        'department_id' => 4,       // Permitting
         'zone' => 'pre_ntp',
-    ],
-
-    /*
-     * The one automatic promotion. It fires only while the project is still in
-     * `from_zone`: once the Funding Manager has moved it on to M1/M2, a
-     * department move can never pull the zone backwards.
-     */
-    'promotion' => [
-        'department_id' => 2,   // Site Survey
-        'from_zone' => 'pre_ntp',
-        'to_zone' => 'ntp',
     ],
 
     /*
@@ -33,7 +34,7 @@ return [
      * into that zone when it parks, so the tab that collects the field is the
      * project's own tab and the Funding Manager finds it on the right lane.
      *
-     * One-directional, like the promotion above: a project the Funding Manager
+     * One-directional: a project the Funding Manager
      * has already pushed further along is left exactly where it is.
      */
     'follow_up_zones' => [
@@ -60,8 +61,8 @@ return [
      * A one-off catch-up: where a project that is already down the pipeline
      * belongs on the funding board, read from the department it sits in.
      *
-     * This is NOT how projects get their zone from now on - the two rules
-     * above are, and they are unchanged. It exists only so `zones:backfill`
+     * This is NOT how projects get their zone from now on - the entry rule
+     * above is. It exists only so `zones:backfill`
      * can place the existing backlog once, and it never touches a project the
      * Funding Manager has already put somewhere.
      */

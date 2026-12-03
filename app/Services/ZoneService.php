@@ -14,16 +14,11 @@ use Illuminate\Support\Facades\DB;
  * The Zones module's brain - see docs/zones.md.
  *
  * Zones are a funding-side pipeline that runs beside the department pipeline
- * and never writes to it. Only two things happen on their own:
- *
- *   1. a project reaching the entry department (Deal Review) with no zone yet
- *      is enrolled at Pre NTP;
- *   2. a project reaching the promotion department (Site Survey) *while still
- *      in Pre NTP* is promoted to NTP.
- *
- * Everything after that is the Funding Manager's manual move. Rule 2 is
- * deliberately one-directional: once a project has been moved on to M1/M2, a
- * department move can never pull its zone back.
+ * and never writes to it. Only one thing happens on a department move: a
+ * project moving from Engineering into Permitting (Engineering complete) with
+ * no zone yet is enrolled at Pre NTP. The NTP Approval chase may then move it
+ * on to NTP (enterForFollowUp); everything else is the Funding Manager's
+ * manual move, and no department move ever pulls a zone back.
  */
 class ZoneService
 {
@@ -66,51 +61,27 @@ class ZoneService
     }
 
     /**
-     * A project arrived in a department. Applies whichever automatic rule fits,
-     * or nothing at all. Safe to call after every department move.
+     * A project arrived in a department. Enrolls it at Pre NTP when the move is
+     * the entry move (Engineering -> Permitting) and it has no zone yet;
+     * otherwise does nothing. Safe to call after every department change.
+     *
+     * $fromDepartmentId is the department it left. Without it (a project just
+     * created) the arrival can never be the entry move, since no project is
+     * created straight into Permitting.
      */
-    public function handleDepartmentArrival(Project $project, ?int $departmentId = null): void
+    public function handleDepartmentArrival(Project $project, ?int $departmentId = null, ?int $fromDepartmentId = null): void
     {
         $departmentId = $departmentId ?? $project->department_id;
-
         $entry = config('zones.entry');
 
-        if ((int) $departmentId === (int) $entry['department_id'] && ! $project->zone_id) {
-            $this->enroll($project);
-
+        if ($project->zone_id
+            || $fromDepartmentId === null
+            || (int) $fromDepartmentId !== (int) $entry['from_department_id']
+            || (int) $departmentId !== (int) $entry['department_id']) {
             return;
         }
 
-        $promotion = config('zones.promotion');
-
-        if ((int) $departmentId !== (int) $promotion['department_id']) {
-            return;
-        }
-
-        $from = $this->zoneBySlug($promotion['from_zone']);
-        $to = $this->zoneBySlug($promotion['to_zone']);
-
-        if (! $from || ! $to) {
-            return;
-        }
-
-        // A project created straight into this department (the intake form can
-        // do that) never passed the entry rule, so it enters here instead of
-        // staying outside the module for good.
-        if (! $project->zone_id) {
-            $this->applyMove($project, $to, null, 'Enrolled in Zones.', true);
-
-            return;
-        }
-
-        // Otherwise only while the project is still in the "from" zone: a
-        // Funding Manager who has already pushed it on to M1/M2 outranks the
-        // department pipeline.
-        if ((int) $project->zone_id !== (int) $from->id) {
-            return;
-        }
-
-        $this->applyMove($project, $to, null, 'Moved automatically on reaching '.$to->name.'.', true);
+        $this->enroll($project);
     }
 
     /** Pull a project into the module at its entry zone. */

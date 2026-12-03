@@ -167,25 +167,105 @@ class ZoneBackfillTest extends TestCase
         $this->assertNull($movement->from_zone_id);
     }
 
-    public function test_new_projects_still_follow_the_existing_rules(): void
+    public function test_new_projects_follow_the_entry_rule_not_the_catch_up_mapping(): void
     {
         $this->departments();
 
         $zones = app(ZoneService::class);
 
-        // Deal Review enrols at Pre NTP …
+        // Deal Review no longer enrols anything ...
         $project = $this->project(1);
         $zones->handleDepartmentArrival($project, 1);
-        $this->assertSame('Pre NTP', $this->zoneOf($project));
+        $this->assertNull($project->fresh()->zone_id);
 
-        // … and Site Survey promotes it to NTP, exactly as before.
-        $zones->handleDepartmentArrival($project->fresh(), 2);
-        $this->assertSame('NTP', $this->zoneOf($project));
-
-        // A project reaching Permitting is NOT pulled anywhere by the catch-up
-        // mapping: that only runs from the command.
+        // ... Engineering -> Permitting enrols at Pre NTP, not at the NTP the
+        // catch-up mapping gives Permitting: that only runs from the command.
         $permitting = $this->project(4);
-        $zones->handleDepartmentArrival($permitting, 4);
-        $this->assertNull($permitting->fresh()->zone_id);
+        $zones->handleDepartmentArrival($permitting, 4, 3);
+        $this->assertSame('Pre NTP', $this->zoneOf($permitting));
+    }
+
+    /*
+     | zones:remove-before-engineering - the one-off cleanup after the entry
+     | moved to Engineering -> Permitting.
+     */
+
+    private function taskIn(Project $project, int $departmentId): void
+    {
+        Task::create([
+            'project_id' => $project->id,
+            'department_id' => $departmentId,
+            'sub_department_id' => 1,
+            'status' => 'Completed',
+        ]);
+    }
+
+    public function test_the_cleanup_removes_only_projects_that_never_passed_engineering(): void
+    {
+        $this->departments();
+        $zones = app(ZoneService::class);
+        // Put on the board early by the old rules, never past Engineering.
+        $early = $this->project(3);
+        $zones->enroll($early);
+        $zones->ensureAtLeast($early->refresh(), 'ntp');
+
+        // Was in Permitting, came back to Engineering: stays.
+        $cameBack = $this->project(3);
+        $this->taskIn($cameBack, 4);
+        $zones->enroll($cameBack);
+
+        // Archived in operations once, never past Engineering: still removed.
+        $archivedOnce = $this->project(2);
+        $this->taskIn($archivedOnce, 9);
+        $zones->enroll($archivedOnce);
+
+        // Worked on the funding side (a zone note): kept for a person to decide.
+        $worked = $this->project(1);
+        $zones->enroll($worked);
+        \App\Models\ProjectZoneNote::create([
+            'project_id' => $worked->id,
+            'zone_id' => $worked->refresh()->zone_id,
+            'notes' => 'Waiting on the lender.',
+        ]);
+
+        // Named in --except: kept.
+        $excepted = $this->project(1);
+        $zones->enroll($excepted);
+
+        // Past Engineering now: not this command's business.
+        $permitting = $this->project(4);
+        $zones->enroll($permitting);
+
+        $this->artisan('zones:remove-before-engineering', ['--dry-run' => true, '--except' => [$excepted->id]])
+            ->expectsOutputToContain('Would remove 2 project(s)')
+            ->assertSuccessful();
+        $this->assertSame('NTP', $this->zoneOf($early), 'A dry run writes nothing.');
+
+        $this->artisan('zones:remove-before-engineering', ['--except' => [$excepted->id]])
+            ->expectsOutputToContain('Removed 2 project(s)')
+            ->assertSuccessful();
+
+        foreach ([$early, $archivedOnce] as $removed) {
+            $this->assertNull($removed->fresh()->zone_id);
+            $this->assertNull($removed->fresh()->zone_entered_at);
+            $this->assertSame(0, ProjectZoneMovement::where('project_id', $removed->id)->count());
+            $this->assertSame(0, \Spatie\Activitylog\Models\Activity::where('subject_type', Project::class)
+                ->where('subject_id', $removed->id)->count());
+        }
+
+        foreach ([$cameBack, $worked, $excepted, $permitting] as $stays) {
+            $this->assertNotNull($stays->fresh()->zone_id);
+            $this->assertGreaterThan(0, ProjectZoneMovement::where('project_id', $stays->id)->count());
+        }
+
+        // Nothing left: a second run removes nothing.
+        $this->artisan('zones:remove-before-engineering', ['--except' => [$excepted->id]])
+            ->expectsOutputToContain('Removed 0 project(s)');
+
+        // A removed project comes back on its own at Pre NTP once Engineering is done.
+        $early->update(['department_id' => 4]);
+        $this->taskIn($early, 4);
+        $zones->handleDepartmentArrival($early->fresh(), 4, 3);
+        $this->assertSame('Pre NTP', $this->zoneOf($early));
     }
 }
