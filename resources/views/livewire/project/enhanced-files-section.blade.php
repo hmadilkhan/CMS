@@ -479,8 +479,12 @@
                         {{-- A past zone tab is read-only: its files can be opened
                              but not removed. Department tabs are unaffected. --}}
                         @if ($viewSource != 'website' && (!$zoneId || $showEditFields))
+                            {{-- Calls THIS section only. A page-wide $dispatch reached
+                                 every file section on the page (zone tabs included),
+                                 each opened its own modal, and the one on top looked
+                                 the id up in the wrong table - a 404. --}}
                             <div class="delete-icon"
-                                wire:click="$dispatch('deleteConfirmation', {id: {{ $file->id }}})">
+                                wire:click="deleteConfirmation({{ $file->id }})">
                                 <i class="icofont-trash"></i>
                             </div>
                         @endif

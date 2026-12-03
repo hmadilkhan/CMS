@@ -173,6 +173,82 @@ class ProjectFileWorkflowTest extends TestCase
         Storage::disk('public')->assertMissing('projects/' . $file->filename);
     }
 
+    /**
+     * A project page holds several file sections (department files, Utility
+     * Bills, Fire Approval, one per zone tab). The delete icon used to broadcast
+     * a page-wide event: every section opened its modal, the zone tab's modal
+     * sat on top and looked the id up in project_zone_files - a 404. The icon
+     * must call its own section, and a section must not act on a file that is
+     * not its project's.
+     */
+    public function test_enhanced_files_section_delete_stays_inside_its_own_section(): void
+    {
+        Storage::fake('public');
+
+        $admin = $this->superAdmin();
+        $fixture = $this->projectFixture();
+
+        $file = ProjectFile::create([
+            'project_id' => $fixture['project']->id,
+            'task_id' => $fixture['task']->id,
+            'department_id' => $fixture['department']->id,
+            'filename' => 'pto_letter.pdf',
+        ]);
+
+        $otherProject = Project::create([
+            'customer_id' => $fixture['project']->customer_id,
+            'department_id' => $fixture['department']->id,
+            'sub_department_id' => $fixture['project']->sub_department_id,
+            'project_name' => 'Other Files Project',
+            'budget' => 1000,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addMonth()->toDateString(),
+        ]);
+        $otherFile = ProjectFile::create([
+            'project_id' => $otherProject->id,
+            'task_id' => $fixture['task']->id,
+            'department_id' => $fixture['department']->id,
+            'filename' => 'other.pdf',
+        ]);
+
+        $component = Livewire::actingAs($admin)
+            ->test(EnhancedFilesSection::class, [
+                'projectId' => $fixture['project']->id,
+                'taskId' => $fixture['task']->id,
+                'departmentId' => $fixture['department']->id,
+                'projectDepartmentId' => $fixture['project']->department_id,
+                'viewSource' => 'crm',
+            ]);
+
+        // The icon calls this section directly - no page-wide event.
+        $component->assertSeeHtml('wire:click="deleteConfirmation(' . $file->id . ')"')
+            ->assertDontSeeHtml("\$dispatch('deleteConfirmation'");
+
+        // A broadcast from another section no longer opens this one's modal.
+        $component->dispatch('deleteConfirmation', id: $file->id)
+            ->assertSet('deleteId', null);
+
+        // Another project's file is not found here, and survives.
+        $component->call('deleteConfirmation', $otherFile->id)
+            ->call('deleteFile')
+            ->assertStatus(404);
+        $this->assertNotSoftDeleted($otherFile);
+
+        // Its own file deletes normally.
+        Livewire::actingAs($admin)
+            ->test(EnhancedFilesSection::class, [
+                'projectId' => $fixture['project']->id,
+                'taskId' => $fixture['task']->id,
+                'departmentId' => $fixture['department']->id,
+                'projectDepartmentId' => $fixture['project']->department_id,
+                'viewSource' => 'crm',
+            ])
+            ->call('deleteConfirmation', $file->id)
+            ->call('deleteFile')
+            ->assertHasNoErrors();
+        $this->assertSoftDeleted($file);
+    }
+
     public function test_project_file_controller_routes_upload_and_delete_storage_file(): void
     {
         Storage::fake('public');

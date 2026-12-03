@@ -10,7 +10,6 @@ use App\Services\DocumentFollowUpService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Locked;
-use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -62,7 +61,12 @@ class EnhancedFilesSection extends Component
         'files.*' => 'required|file|max:51200|mimes:pdf,jpg,jpeg,png,heic,dxf,docx,dwg'
     ];
 
-    #[On('deleteConfirmation')]
+    /**
+     * Called straight from this section's own delete icon, never broadcast:
+     * a project page holds several of these sections (department files,
+     * Utility Bills, Fire Approval, one per zone tab), and a page-wide event
+     * made every one of them open its modal for an id only one of them owns.
+     */
     public function deleteConfirmation($id)
     {
         if ($id != "") {
@@ -83,12 +87,23 @@ class EnhancedFilesSection extends Component
         return $this->inZoneMode() ? ProjectZoneFile::class : ProjectFile::class;
     }
 
+    /**
+     * The files this instance may touch: this project's, and in zone mode this
+     * zone's. An id from anywhere else is not found rather than acted on.
+     */
+    protected function fileQuery()
+    {
+        return ($this->fileModel())::query()
+            ->where('project_id', $this->projectId)
+            ->when($this->inZoneMode(), fn ($query) => $query->where('zone_id', $this->zoneId));
+    }
+
     public function deleteFile()
     {
         $this->abortIfPublicWebsiteView();
 
         if ($this->deleteId != "") {
-            $projectFile = ($this->fileModel())::findOrFail($this->deleteId);
+            $projectFile = $this->fileQuery()->findOrFail($this->deleteId);
             Storage::disk('public')->delete('projects/' . $projectFile->filename);
             $projectFile->delete();
 
@@ -286,7 +301,7 @@ class EnhancedFilesSection extends Component
     {
         $this->abortIfPublicWebsiteView();
 
-        $file = ($this->fileModel())::findOrFail($fileId);
+        $file = $this->fileQuery()->findOrFail($fileId);
         $file->update(['header_text' => $newTitle]);
     }
 
