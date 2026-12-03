@@ -224,14 +224,24 @@ class ProjectFileWorkflowTest extends TestCase
         $component->assertSeeHtml('wire:click="deleteConfirmation(' . $file->id . ')"')
             ->assertDontSeeHtml("\$dispatch('deleteConfirmation'");
 
-        // A broadcast from another section no longer opens this one's modal.
-        $component->dispatch('deleteConfirmation', id: $file->id)
-            ->assertSet('deleteId', null);
+        // A broadcast from another section no longer reaches this one: it has
+        // no listener for it at all (in a browser the event is just ignored).
+        try {
+            $component->dispatch('deleteConfirmation', id: $file->id);
+            $this->fail('The section still listens for the page-wide deleteConfirmation event.');
+        } catch (\Livewire\Exceptions\EventHandlerDoesNotExist) {
+            $component->assertSet('deleteId', null);
+        }
 
-        // Another project's file is not found here, and survives.
-        $component->call('deleteConfirmation', $otherFile->id)
-            ->call('deleteFile')
-            ->assertStatus(404);
+        // Another project's file is not found here (a 404 in a browser), and
+        // survives.
+        $component->call('deleteConfirmation', $otherFile->id);
+        try {
+            $component->call('deleteFile');
+            $this->fail('A section deleted a file that is not its project\'s.');
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException) {
+            // expected
+        }
         $this->assertNotSoftDeleted($otherFile);
 
         // Its own file deletes normally.
