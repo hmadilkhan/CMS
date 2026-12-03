@@ -152,6 +152,7 @@
             },
             success: function(response) {
                 container.html(response);
+                initZoneBoardFinance();
 
                 // Typing re-renders the board, which would otherwise steal the
                 // caret out of the search box mid-word.
@@ -168,6 +169,22 @@
                 container.html('<div class="alert alert-danger">The zones board could not be loaded.</div>');
                 console.log(error);
             }
+        });
+    }
+
+    // The finance filter is searchable. The board's markup is replaced on every
+    // fetch, so Select2 is started again each time; it fires "change" on the
+    // select itself, which the handler below listens for.
+    function initZoneBoardFinance() {
+        const select = $("#zoneBoardFinance");
+
+        if (!select.length || !$.fn.select2) {
+            return;
+        }
+
+        select.select2({
+            width: "100%",
+            dropdownAutoWidth: true,
         });
     }
 

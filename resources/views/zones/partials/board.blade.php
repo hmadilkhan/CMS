@@ -69,16 +69,24 @@
     }
 
     /* The finance filter takes the left track, lettered like the Archived
-       toggle opposite it so the row reads as one set of controls. */
-    .zone-board-finance {
+       toggle opposite it so the row reads as one set of controls. It is a
+       Select2 box (searchable - there are many finance options), started by
+       loadZoneBoard() each time the board is fetched; the plain select below
+       is only what shows for the moment before that. */
+    .zone-board-finance-wrap {
         grid-column: 1;
         justify-self: start;
         width: 100%;
-        max-width: 240px;
+        max-width: 260px;
+    }
+
+    .zone-board-finance,
+    .zone-board-finance-wrap .select2-container .select2-selection--single {
+        width: 100%;
+        height: 50px;
         min-height: 50px;
-        padding: 0.6rem 2.2rem 0.6rem 1.15rem;
-        border-radius: 12px;
-        border: 1px solid rgba(240, 122, 36, 0.32);
+        border-radius: 12px !important;
+        border: 1px solid rgba(240, 122, 36, 0.32) !important;
         box-shadow: 0 6px 18px -14px rgba(151, 76, 18, 0.55);
         background-color: #ffffff;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -89,15 +97,39 @@
         cursor: pointer;
     }
 
+    .zone-board-finance-wrap .select2-container {
+        width: 100% !important;
+    }
+
+    .zone-board-finance-wrap .select2-selection--single {
+        display: flex;
+        align-items: center;
+    }
+
+    .zone-board-finance-wrap .select2-selection__rendered {
+        padding-left: 1.15rem !important;
+        padding-right: 2.2rem !important;
+        line-height: normal !important;
+        color: inherit !important;
+    }
+
+    .zone-board-finance-wrap .select2-selection__arrow {
+        height: 48px !important;
+        right: 10px !important;
+    }
+
+    .zone-board-finance-wrap .select2-container--focus .select2-selection--single,
+    .zone-board-finance-wrap .select2-container--open .select2-selection--single,
     .zone-board-finance:focus {
-        border-color: var(--solen-primary);
+        border-color: var(--solen-primary) !important;
         box-shadow: 0 0 0 4px var(--solen-primary-focus);
         outline: none;
     }
 
     /* A finance option is picked: say so, the way an active tab does. */
-    .zone-board-finance.is-filtered {
-        border-color: var(--solen-primary);
+    .zone-board-finance-wrap.is-filtered .zone-board-finance,
+    .zone-board-finance-wrap.is-filtered .select2-selection--single {
+        border-color: var(--solen-primary) !important;
         color: var(--solen-primary);
     }
 
@@ -107,7 +139,7 @@
             justify-items: center;
         }
 
-        .zone-board-finance,
+        .zone-board-finance-wrap,
         .zone-board-search,
         .zone-board-archive {
             grid-column: 1;
@@ -466,8 +498,8 @@
 </style>
 
 <div class="zone-board-filters">
-    <select id="zoneBoardFinance" class="form-select zone-board-finance {{ $financeFilter !== 'all' && $financeFilter !== '' ? 'is-filtered' : '' }}"
-        aria-label="Filter by finance option">
+    <div class="zone-board-finance-wrap {{ $financeFilter !== 'all' && $financeFilter !== '' ? 'is-filtered' : '' }}">
+    <select id="zoneBoardFinance" class="form-select zone-board-finance" aria-label="Filter by finance option">
         <option value="all" @selected($financeFilter === 'all' || $financeFilter === '')>All finance options</option>
         @foreach ($financeOptions as $financeOption)
             <option value="{{ $financeOption->id }}" @selected($financeFilter === (string) $financeOption->id)>{{ $financeOption->name }}</option>
@@ -475,6 +507,7 @@
         <option value="{{ \App\Http\Controllers\ZoneController::NO_FINANCE_OPTION }}"
             @selected($financeFilter === \App\Http\Controllers\ZoneController::NO_FINANCE_OPTION)>No finance option</option>
     </select>
+    </div>
     <div class="zone-board-search">
         <i class="icofont-search"></i>
         <input type="text" id="zoneBoardSearch" value="{{ $search }}"
