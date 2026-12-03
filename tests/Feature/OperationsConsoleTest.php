@@ -113,7 +113,7 @@ class OperationsConsoleTest extends TestCase
         $this->actingAs($this->user('User Management'))
             ->get(route('operations.console', ['section' => 'no-such-screen']))
             ->assertOk()
-            ->assertSee('Maintain operational departments and their document length settings.');
+            ->assertSee('Maintain operational departments, their sequence and document length settings.');
     }
 
     public function test_an_embedded_page_leaves_out_the_sidebar_and_header(): void

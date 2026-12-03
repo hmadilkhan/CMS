@@ -76,7 +76,8 @@ class ReportQueryJoinsTest extends TestCase
         ]);
 
         $component->assertOk();
-        $this->assertSame('Deal Review', $component->get('reportData')->first()->name);
+        // Aliased since 02965f8, so it cannot be overwritten by sub_departments.name.
+        $this->assertSame('Deal Review', $component->get('reportData')->first()->department_name);
     }
 
     public function test_a_sub_department_column_joins_the_project_once(): void
@@ -90,7 +91,7 @@ class ReportQueryJoinsTest extends TestCase
         ]);
 
         $component->assertOk();
-        $this->assertSame('New Deals', $component->get('reportData')->first()->name);
+        $this->assertSame('New Deals', $component->get('reportData')->first()->sub_department_name);
     }
 
     public function test_a_deleted_finance_row_is_not_reported(): void

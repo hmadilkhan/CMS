@@ -22,6 +22,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Models\UserType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -238,7 +239,8 @@ class ProjectAcceptanceWorkflowTest extends TestCase
             'customer_id' => $customer->id,
             'adder_type_id' => AdderType::firstOrCreate(['name' => $name])->id,
             'adder_sub_type_id' => 1,
-            'adder_unit_id' => AdderUnit::firstOrCreate(['name' => 'Each'])->id,
+            // AdderUnit has no $fillable (the app never mass-creates one).
+            'adder_unit_id' => AdderUnit::unguarded(fn () => AdderUnit::firstOrCreate(['name' => 'Each']))->id,
             'amount' => $amount,
         ]);
 
@@ -275,7 +277,9 @@ class ProjectAcceptanceWorkflowTest extends TestCase
 
         $acceptance = ProjectAcceptance::firstOrFail();
         $this->assertSame(['Tesla Expansion Battery', 'Commission Adjustment'], $acceptance->adders_list);
-        $this->assertSame([
+        // assertEquals, not assertSame: MySQL's JSON column stores 8250.0 as
+        // 8250, so the amount reads back as an int there (SQLite keeps 8250.0).
+        $this->assertEquals([
             ['name' => 'Tesla Expansion Battery', 'amount' => 8250.0],
             ['name' => 'Commission Adjustment', 'amount' => -553.0],
         ], $acceptance->adders_detail);
@@ -294,6 +298,12 @@ class ProjectAcceptanceWorkflowTest extends TestCase
 
     public function test_the_migration_recovers_each_adder_price_as_it_was_when_the_review_was_sent(): void
     {
+        // Dropping the column and re-running the migration is DDL, which MySQL
+        // commits on the spot - RefreshDatabase's rollback can no longer undo
+        // this test, and its rows would collide with every test after it. Have
+        // the next test rebuild the database instead.
+        $this->beforeApplicationDestroyed(fn () => RefreshDatabaseState::$migrated = false);
+
         $fixture = $this->acceptanceFixture();
         $customer = $fixture['customer'];
 
