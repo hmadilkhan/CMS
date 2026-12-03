@@ -159,6 +159,12 @@
                                         <div class="small text-muted mt-1">
                                             {{ $followUp->project->customer->first_name }} {{ $followUp->project->customer->last_name }}
                                         </div>
+                                        {{-- Scheduled from the Zones side (ZoneAssignmentService). --}}
+                                        @if ($followUp->zone_id)
+                                            <span class="badge bg-warning text-dark mt-1">
+                                                <i class="icofont-layers me-1"></i>Zone{{ $followUp->zone ? ': ' . $followUp->zone->name : '' }}
+                                            </span>
+                                        @endif
                                     </td>
                                     <td class="py-3">
                                         <div class="text-truncate" style="max-width: 200px;" title="{{ $followUp->notes }}">

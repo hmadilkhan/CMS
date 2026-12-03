@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Zone;
 use App\Services\DocumentFollowUpService;
 use App\Services\FinanceMilestoneService;
+use App\Services\ZoneAssignmentService;
 use App\Services\ZoneService;
 use Illuminate\Http\Request;
 
@@ -98,6 +99,56 @@ class ZoneController extends Controller
         return response()->json([
             'status' => 200,
             'message' => 'Project moved to '.$zone->name.'.',
+        ]);
+    }
+
+    /**
+     * Assign a project on the funding side: to a Funding Manager, with the note
+     * its zone card shows and optionally a follow-up for the assignee's
+     * dashboard. The department task - Operations' assignee and card note - is
+     * never touched. Only a project on the board (with a zone) can be assigned.
+     */
+    public function assign(Request $request, ZoneAssignmentService $assignments)
+    {
+        $validated = $request->validate([
+            'project_id' => 'required|integer|exists:projects,id',
+            'employee_id' => 'required|integer',
+            'note' => 'nullable|string|max:2000',
+            'follow_up' => 'nullable|boolean',
+            'follow_up_date' => 'nullable|required_if:follow_up,1|date',
+        ]);
+
+        $project = Project::findOrFail($validated['project_id']);
+
+        if (! $project->zone_id) {
+            return response()->json([
+                'status' => 422,
+                'message' => 'This project is not on the Zones board.',
+            ], 422);
+        }
+
+        if (! $assignments->isCandidate((int) $validated['employee_id'])) {
+            return response()->json([
+                'status' => 422,
+                'message' => 'A project can only be assigned to a Funding Manager here.',
+            ], 422);
+        }
+
+        $followUpDate = ! empty($validated['follow_up']) && ! empty($validated['follow_up_date'])
+            ? date('Y-m-d', strtotime($validated['follow_up_date']))
+            : null;
+
+        $assignment = $assignments->assign(
+            $project,
+            (int) $validated['employee_id'],
+            $validated['note'] ?? null,
+            $followUpDate,
+            $request->user()
+        );
+
+        return response()->json([
+            'status' => 200,
+            'message' => 'Assigned to '.optional($assignment->employee)->name.'.',
         ]);
     }
 
@@ -299,6 +350,7 @@ class ZoneController extends Controller
             'zone:id,name,slug',
             'assignedPerson.employee:id,name',
             'notes',
+            'zoneAssignment.employee:id,name',
             'projectAcceptance',
         ])
             ->withCount(['emails as viewed_emails_count' => function ($query) {

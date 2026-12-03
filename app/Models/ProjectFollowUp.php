@@ -15,6 +15,7 @@ class ProjectFollowUp extends Model
         'created_by',
         'department_id',
         'sub_department_id',
+        'zone_id',
         'follow_up_date',
         'notes',
         'status',
@@ -49,5 +50,15 @@ class ProjectFollowUp extends Model
     public function subDepartment()
     {
         return $this->belongsTo(SubDepartment::class);
+    }
+
+    /**
+     * Set on a follow-up scheduled from the Zones side. Such a row has no
+     * department, so the department-side queries (which all filter on
+     * department_id) never see it.
+     */
+    public function zone()
+    {
+        return $this->belongsTo(Zone::class);
     }
 }

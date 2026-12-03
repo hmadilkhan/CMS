@@ -13,6 +13,7 @@
     $zoneDays = $project->zone_entered_at
         ? (int) $project->zone_entered_at->startOfDay()->diffInDays(now()->startOfDay())
         : null;
+    $zoneAssignment = $project->zoneAssignment()->with('employee:id,name')->first();
 @endphp
 
 <div class="col-md-12 mt-5">
@@ -35,13 +36,29 @@
                     {{ $zoneDays }} {{ $zoneDays === 1 ? 'day' : 'days' }} in this zone
                 @endif
             </span>
+            {{-- The funding side's own assignee, not the department task's
+                 "Assigned:" in the page header - see ZoneAssignmentService. --}}
+            <span class="zone-status-meta" id="zoneAssigneeMeta">
+                <i class="icofont-user-alt-3 me-1"></i>{{ optional(optional($zoneAssignment)->employee)->name ?? 'Unassigned' }}
+            </span>
+            @if (optional($zoneAssignment)->note)
+                <span class="zone-status-meta zone-status-note text-truncate" title="{{ $zoneAssignment->note }}">
+                    <i class="icofont-ui-note me-1"></i>{{ $zoneAssignment->note }}
+                </span>
+            @endif
         </div>
-        <button type="button" class="btn btn-primary btn-sm zone-status-action" data-zone-move
-            data-project-id="{{ $project->id }}"
-            data-project-name="{{ $project->project_name }}"
-            data-zone-id="{{ $project->zone_id }}">
-            <i class="icofont-exchange me-1"></i>Move Zone
-        </button>
+        <div class="zone-status-actions">
+            <button type="button" class="btn btn-primary btn-sm zone-status-action" data-bs-toggle="modal"
+                data-bs-target="#zoneAssignModal">
+                <i class="icofont-users-alt-4 me-1"></i>Assign
+            </button>
+            <button type="button" class="btn btn-primary btn-sm zone-status-action" data-zone-move
+                data-project-id="{{ $project->id }}"
+                data-project-name="{{ $project->project_name }}"
+                data-zone-id="{{ $project->zone_id }}">
+                <i class="icofont-exchange me-1"></i>Move Zone
+            </button>
+        </div>
     </div>
 
     <ul class="nav nav-tabs project-department-tabs tab-body-header rounded justify-content-center mb-4"

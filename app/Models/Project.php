@@ -176,4 +176,14 @@ class Project extends Model
     {
         return $this->hasMany(ProjectZoneFile::class, 'project_id', 'id');
     }
+
+    /**
+     * Who holds the project on the funding side, and the note on its zone card.
+     * Separate from the department task (`notes` / `assignedPerson`), which is
+     * Operations' assignment and is never changed from the Zones side.
+     */
+    public function zoneAssignment()
+    {
+        return $this->hasOne(ProjectZoneAssignment::class)->latestOfMany();
+    }
 }

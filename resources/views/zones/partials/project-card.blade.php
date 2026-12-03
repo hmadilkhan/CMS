@@ -34,7 +34,11 @@
 
     $activeTask = optional($project->assignedPerson)->first();
     $financeName = optional(optional(optional($project->customer)->finances)->finance)->name;
-    $assignedTo = optional(optional($activeTask)->employee)->name;
+    /* The funding side's own assignee and card note (project_zone_assignments),
+       not the department task's: assigning here never changes Operations. */
+    $zoneAssignment = $project->zoneAssignment;
+    $assignedTo = optional(optional($zoneAssignment)->employee)->name;
+    $zoneCardNote = optional($zoneAssignment)->note;
 
     $daysInZone = $project->zone_entered_at
         ? (int) $project->zone_entered_at->startOfDay()->diffInDays(now()->startOfDay())
@@ -118,8 +122,8 @@
                 {{-- One line only: a long note would push the next card out of
                      sight, which is the whole thing this card is kept short for. --}}
                 <div class="notes-section text-truncate"
-                    title="{{ optional($project->notes)->assign_to_notes ?: 'Currently no notes attached' }}">
-                    <i class="icofont-ui-note me-2"></i>{{ optional($project->notes)->assign_to_notes ?: 'Currently no notes attached' }}
+                    title="{{ $zoneCardNote ?: 'Currently no notes attached' }}">
+                    <i class="icofont-ui-note me-2"></i>{{ $zoneCardNote ?: 'Currently no notes attached' }}
                 </div>
             </div>
         </div>

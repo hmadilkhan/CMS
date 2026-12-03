@@ -716,6 +716,16 @@
             color: var(--workspace-ink-60, rgba(69, 26, 3, 0.6));
         }
 
+        .zone-status-actions {
+            display: flex;
+            flex-shrink: 0;
+            gap: 0.5rem;
+        }
+
+        .zone-status-note {
+            max-width: 22rem;
+        }
+
         .zone-status-action {
             flex-shrink: 0;
             border-radius: 999px;
@@ -4104,6 +4114,7 @@
 @can('View Zones')
     @if ($project->zone_id)
         @include('zones.partials.move-modal')
+        @include('zones.partials.assign-modal')
     @endif
 @endcan
 

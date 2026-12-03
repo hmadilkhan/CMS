@@ -129,6 +129,7 @@ Route::middleware('auth')->group(function () {
         Route::get('zones/board', [ZoneController::class, 'board'])->name('zones.board');
         Route::post('zones/move', [ZoneController::class, 'move'])->name('zones.move');
         Route::post('zones/fields', [ZoneController::class, 'fields'])->name('zones.fields');
+        Route::post('zones/assign', [ZoneController::class, 'assign'])->name('zones.assign');
     });
 
     /* TRANSACTION PORTAL - money in and out, week by week. Each section has its

@@ -46,6 +46,7 @@ historic backlog is exactly that, by decision — see §4.
 | Zone notes | `project_zone_notes`, `App\Models\ProjectZoneNote` |
 | Zone files | `project_zone_files`, `App\Models\ProjectZoneFile` |
 | Zone approval dates | `project_zone_dates`, `App\Models\ProjectZoneDate` (zones with `has_approval_date`) |
+| Zone assignment + card note | `project_zone_assignments`, `App\Models\ProjectZoneAssignment`, `App\Services\ZoneAssignmentService` (§6) |
 | Board fragment | `resources/views/zones/partials/board.blade.php` (+ `project-card`, `move-modal`) |
 | Board's host page + tabs + JS | `resources/views/projects/index.blade.php`, `projects/scripts.blade.php` |
 | Project page section (inside Project Activity) | `resources/views/projects/partial/zones-tab.blade.php` |
@@ -271,6 +272,30 @@ carry a `!$zoneId ||` guard so **department tabs keep their existing behaviour
 untouched**. Mentions raised from a zone note still fill
 `notes_mentions.department_id` (with the project's department) so every existing
 mention query keeps working, plus a new `zone_id`.
+
+### Zone assignment, card note and follow-up (added 2026-12-03)
+
+The status bar's **Assign** button opens `zones/partials/assign-modal.blade.php`:
+the funding side's **own** assignment, asked for by the client so a Funding
+Manager can hold a project without disturbing Operations.
+
+- Assignee = any **Funding Manager with an employee record**
+  (`ZoneAssignmentService::candidates()`), themselves included. Anyone with
+  `View Zones` may assign (Funding Manager, Admin, Super Admin).
+- Stored in **`project_zone_assignments`**, one row per save; the latest row
+  (`Project::zoneAssignment`) is the current assignee and the **zone card note**.
+  The zone board card and the status bar read it. **The department task is never
+  written**, so the page header's "Assigned:" and the Operations card note stay
+  as they were.
+- An optional **follow-up** goes into `project_follow_ups` with `zone_id` set
+  and **no department**. It reaches the assignee's Dashboard ("Follow Up
+  Tasks", tagged *Zone: <name>*) like any other follow-up, and every Operations
+  follow-up query filters on `department_id`, so none of them touches it. A new
+  zone follow-up resolves the project's previous pending zone follow-up, and
+  never an Operations one.
+- Endpoint `POST /zones/assign` (`ZoneController::assign`), refused for a
+  project with no zone or an assignee who is not a Funding Manager. Each save is
+  an activity-log line. Covered by `tests/Feature/ZoneAssignmentTest.php`.
 
 **Why separate tables and not a `zone_id` column on `department_notes` /
 `project_files`:** those two are read by the department tabs, the customer

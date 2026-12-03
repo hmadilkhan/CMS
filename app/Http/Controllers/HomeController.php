@@ -52,7 +52,7 @@ class HomeController extends Controller
         // Get follow-ups for logged-in employee
         $followUps = [];
         if (!empty(auth()->user()->employee)) {
-            $followUps = ProjectFollowUp::with(['project', 'employee'])
+            $followUps = ProjectFollowUp::with(['project', 'employee', 'zone:id,name'])
                 ->where('employee_id', auth()->user()->employee->id)
                 ->where('status', '!=', 'Resolved')
                 ->orderBy('follow_up_date', 'asc')
