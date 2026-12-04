@@ -668,8 +668,11 @@ link he can add Engineering notes and upload Engineering files.
   [--project=ID] [--include-expired] [--dry-run]`. Changing the env value
   affects new mentions only. Access starts when the user opens the link
   (`edit_link_opened_at`). Wrong user or altered link → 403. Expired → project
-  opens read-only with a warning (`session('mention_link')`, shown above the
-  department tabs). A new mention starts a fresh window (editing a note
+  opens read-only with a warning above the department tabs. The link redirects
+  to `projects.show?mention=<id>` and the page words that notice from the
+  mention's state (`MentionLaneEditService::noticeFor`), **not a session
+  flash**: in the browser the projects list's `POST /project-list` was still
+  running when the link was opened and saved its older session over the flash. A new mention starts a fresh window (editing a note
   re-sends its mentions, so it does too).
 - `?department=<id>` on `projects.show` opens that department tab.
 - **Adding** a note/file is now checked on the server too

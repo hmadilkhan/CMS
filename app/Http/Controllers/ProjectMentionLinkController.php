@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Department;
 use App\Models\NotesMention;
 use App\Models\Project;
 use App\Services\MentionLaneEditService;
@@ -20,7 +19,8 @@ use Illuminate\Support\Facades\URL;
  * mention (edit_expires_at), never from the link, so it can be changed later.
  *
  * When it has expired the project still opens, read-only, with a message
- * saying so: the user can still follow what they were mentioned about.
+ * saying so (MentionLaneEditService::noticeFor): the user can still follow
+ * what they were mentioned about.
  */
 class ProjectMentionLinkController extends Controller
 {
@@ -30,34 +30,19 @@ class ProjectMentionLinkController extends Controller
         abort_unless((int) $mention->user_id === (int) $request->user()->id, 403, 'This link was sent to another user.');
 
         $project = Project::findOrFail($mention->project_id);
-        $expiresAt = $mention->edit_expires_at;
+        $query = ['project' => $project->id, 'mention' => $mention->id];
 
-        if (! $expiresAt || $expiresAt->isPast()) {
-            return redirect()->route('projects.show', ['project' => $project->id])->with('mention_link', [
-                'type' => 'warning',
-                'message' => 'This mention link expired'
-                    . ($expiresAt ? ' on ' . $expiresAt->format('M j, Y g:i A') : '')
-                    . '. You can still view the project, but its notes and files are read-only for you. Ask to be mentioned again if you still need to add to them.',
-            ]);
+        if ($lanes->isActive($mention)) {
+            $lanes->open($mention);
+
+            if ($first = $lanes->userDepartments($request->user())->first()) {
+                $query['department'] = $first->id;
+            }
         }
 
-        $lanes->open($mention);
-
-        // Pipeline order (Department's global scope), so the first is the tab opened.
-        $departments = Department::whereIn('id', $lanes->userDepartmentIds($request->user()))
-            ->get(['id', 'name', 'sort_order']);
-
-        if ($departments->isEmpty()) {
-            return redirect()->route('projects.show', ['project' => $project->id]);
-        }
-
-        return redirect()
-            ->route('projects.show', ['project' => $project->id, 'department' => $departments->first()->id])
-            ->with('mention_link', [
-                'type' => 'info',
-                'message' => 'You were mentioned on this project. You can add notes and upload files in '
-                    . $departments->pluck('name')->implode(', ')
-                    . ' until ' . $expiresAt->format('M j, Y g:i A') . ', without the project moving there.',
-            ]);
+        // The page words the notice from ?mention= and the mention's state,
+        // not from a session flash: a request still running in another tab
+        // (the projects list's AJAX) can save its older session over a flash.
+        return redirect()->route('projects.show', $query);
     }
 }

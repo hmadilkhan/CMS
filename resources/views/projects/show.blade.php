@@ -2821,9 +2821,9 @@
                                     </div>
                                 </div> --}}
                                 <div class="col-md-12">
-                                    @if (session('mention_link'))
-                                        <div class="alert alert-{{ session('mention_link.type') }} alert-dismissible fade show" role="alert">
-                                            <i class="icofont-info-circle me-2"></i>{{ session('mention_link.message') }}
+                                    @if (!empty($mentionLinkNotice))
+                                        <div class="alert alert-{{ $mentionLinkNotice['type'] }} alert-dismissible fade show" role="alert">
+                                            <i class="icofont-info-circle me-2"></i>{{ $mentionLinkNotice['message'] }}
                                             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                                         </div>
                                     @endif

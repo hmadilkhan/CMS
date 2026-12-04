@@ -17,6 +17,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Models\UserType;
 use App\Notifications\NoteMentionedNotification;
+use App\Services\MentionLaneEditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
@@ -161,6 +162,22 @@ class MentionLaneEditTest extends TestCase
         ];
     }
 
+    private function firstMentionId(): int
+    {
+        return (int) NotesMention::orderBy('id')->value('id');
+    }
+
+    /** The notice the project page shows for ?mention=<Jereme's first mention>. */
+    private function assertNotice(string $type, string $contains): void
+    {
+        $this->app->forgetScopedInstances();
+        $notice = app(MentionLaneEditService::class)
+            ->noticeFor($this->firstMentionId(), $this->fixture['jereme']['user'], $this->fixture['project']->id);
+
+        $this->assertSame($type, $notice['type'] ?? null);
+        $this->assertStringContainsString($contains, $notice['message']);
+    }
+
     private function jeremeAddsNote(int $departmentId, string $text)
     {
         // Each save is its own request in the app; drop the per-request grant memo.
@@ -194,8 +211,8 @@ class MentionLaneEditTest extends TestCase
         $this->jeremeAddsNote(self::ENGINEERING, 'Too early')->assertHasErrors('departmentNote');
 
         $this->actingAs($this->fixture['jereme']['user'])->get($link)
-            ->assertRedirect(route('projects.show', ['project' => $this->fixture['project']->id, 'department' => self::ENGINEERING]))
-            ->assertSessionHas('mention_link.type', 'info');
+            ->assertRedirect(route('projects.show', ['project' => $this->fixture['project']->id, 'mention' => $this->firstMentionId(), 'department' => self::ENGINEERING]));
+        $this->assertNotice('info', 'Engineering');
 
         $this->jeremeAddsNote(self::ENGINEERING, 'Revised plan set uploaded')->assertHasNoErrors();
 
@@ -257,8 +274,8 @@ class MentionLaneEditTest extends TestCase
         $this->jeremeAddsNote(self::ENGINEERING, 'After the week')->assertHasErrors('departmentNote');
 
         $this->actingAs($jereme)->get($link)
-            ->assertRedirect(route('projects.show', ['project' => $this->fixture['project']->id]))
-            ->assertSessionHas('mention_link.type', 'warning');
+            ->assertRedirect(route('projects.show', ['project' => $this->fixture['project']->id, 'mention' => $this->firstMentionId()]));
+        $this->assertNotice('warning', 'expired');
     }
 
     public function test_the_link_works_only_for_the_mentioned_user_and_cannot_be_altered(): void
@@ -279,6 +296,10 @@ class MentionLaneEditTest extends TestCase
             ->assertForbidden();
 
         $this->assertSame(0, NotesMention::whereNotNull('edit_link_opened_at')->count());
+
+        // ?mention= of someone else's mention words nothing.
+        $this->assertNull(app(MentionLaneEditService::class)
+            ->noticeFor($this->firstMentionId(), $this->fixture['installer']['user'], $this->fixture['project']->id));
     }
 
     public function test_mention_edit_days_comes_from_the_env_setting(): void
@@ -302,7 +323,8 @@ class MentionLaneEditTest extends TestCase
         $this->travel(1)->seconds();
 
         $this->jeremeAddsNote(self::ENGINEERING, 'After')->assertHasErrors('departmentNote');
-        $this->actingAs($jereme)->get($link)->assertSessionHas('mention_link.type', 'warning');
+        $this->actingAs($jereme)->get($link)->assertRedirect(route('projects.show', ['project' => $this->fixture['project']->id, 'mention' => $this->firstMentionId()]));
+        $this->assertNotice('warning', 'expired');
     }
 
     public function test_the_command_extends_open_access_and_can_reopen_expired_ones(): void
@@ -325,7 +347,8 @@ class MentionLaneEditTest extends TestCase
 
         $this->artisan('mentions:expiry', ['action' => 'extend', '--days' => 2, '--include-expired' => true])->assertSuccessful();
         $this->jeremeAddsNote(self::ENGINEERING, 'Reopened')->assertHasNoErrors();
-        $this->actingAs($jereme)->get($link)->assertSessionHas('mention_link.type', 'info');
+        $this->actingAs($jereme)->get($link)->assertRedirect(route('projects.show', ['project' => $this->fixture['project']->id, 'mention' => $this->firstMentionId(), 'department' => self::ENGINEERING]));
+        $this->assertNotice('info', 'Engineering');
     }
 
     public function test_a_tampered_department_is_refused_on_the_server_for_anyone_else(): void

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeDepartment;
 use App\Models\NotesMention;
@@ -55,6 +56,11 @@ class MentionLaneEditService
         return url(URL::signedRoute('projects.mention-link', ['mention' => $mention->id], null, false));
     }
 
+    public function isActive(NotesMention $mention): bool
+    {
+        return $mention->edit_expires_at !== null && $mention->edit_expires_at->isFuture();
+    }
+
     /** Called when the mentioned user opens the link: the first open starts the access. */
     public function open(NotesMention $mention): void
     {
@@ -80,6 +86,57 @@ class MentionLaneEditService
             ->unique()
             ->values()
             ->all();
+    }
+
+    /** The user's departments, in pipeline order (Department's global scope). */
+    public function userDepartments(User $user)
+    {
+        return Department::whereIn('id', $this->userDepartmentIds($user))->get(['id', 'name', 'sort_order']);
+    }
+
+    /**
+     * The notice the project page shows when it was opened from a mention link
+     * (?mention=<id>): what the user may edit and until when, or that the link
+     * has expired. Null unless the mention is this user's, on this project.
+     *
+     * @return array{type: string, message: string}|null
+     */
+    public function noticeFor($mentionId, ?User $user, int $projectId): ?array
+    {
+        if (! $mentionId || ! $user) {
+            return null;
+        }
+
+        $mention = NotesMention::where('id', (int) $mentionId)
+            ->where('user_id', $user->id)
+            ->where('project_id', $projectId)
+            ->first();
+
+        if (! $mention || $mention->edit_expires_at === null) {
+            return null;
+        }
+
+        $until = $mention->edit_expires_at->format('M j, Y g:i A');
+
+        if (! $this->isActive($mention)) {
+            return [
+                'type' => 'warning',
+                'message' => "This mention link expired on {$until}. You can still view the project, but its notes and files are read-only for you. Ask to be mentioned again if you still need to add to them.",
+            ];
+        }
+
+        $departments = $this->userDepartments($user);
+
+        if ($departments->isEmpty()) {
+            return null;
+        }
+
+        return [
+            'type' => 'info',
+            'message' => 'You were mentioned on this project. You can add notes and upload files in '
+                . $departments->pluck('name')->implode(', ')
+                . " until {$until}, without the project moving there.",
+        ];
     }
 
     /**
