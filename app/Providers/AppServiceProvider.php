@@ -18,6 +18,10 @@ class AppServiceProvider extends ServiceProvider
         // AiQueryExecutorService and the chat orchestrator all record into the
         // same collector. No-op overhead when ai.profiling.enabled is false.
         $this->app->scoped(\App\Services\AiProfiler::class);
+
+        // Shared per request so its lane-access memo serves every notes/files
+        // section on a project page.
+        $this->app->scoped(\App\Services\MentionLaneEditService::class);
     }
 
     /**

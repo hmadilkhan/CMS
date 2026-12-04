@@ -253,6 +253,9 @@ Route::middleware('auth')->group(function () {
     Route::post('document-followup/update', [App\Http\Controllers\DocumentFollowUpController::class, 'update'])->name('document.followup.update');
     Route::post('upcoming-ahj/remove', [App\Http\Controllers\UpcomingAhjController::class, 'remove'])->name('upcoming.ahj.remove');
     Route::post('upcoming-ahj/restore', [App\Http\Controllers\UpcomingAhjController::class, 'restore'])->name('upcoming.ahj.restore');
+    // A mention's email/bell link: opens the project and lends the mentioned
+    // user their own department's Notes and Files (signed, 7 days).
+    Route::get('/projects/mention-link/{mention}', App\Http\Controllers\ProjectMentionLinkController::class)->name('projects.mention-link');
     Route::get('/projects/{project}/redesign', [App\Http\Controllers\ProjectController::class, 'show'])->name('projects.show-redesign');
     Route::get('/projects/{project}/{ghost?}', [App\Http\Controllers\ProjectController::class, 'show'])->name('projects.show');
 

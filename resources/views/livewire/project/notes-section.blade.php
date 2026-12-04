@@ -143,17 +143,24 @@
             @php
                 // A zone tab writes only in the zone the project is currently in;
                 // every other zone tab is read-only history. A department tab
-                // keeps its own rule: only the department the project is in.
-                $showEditFields = $zoneId
+                // keeps its own rule: only the department the project is in,
+                // plus the user's own department while a mention link lends it.
+                $laneEditable = $zoneId
                     ? $zoneId == $projectZoneId
                     : ($ghost == 'ghost' && $departmentId == 7) ||
                         ($ghost != 'ghost' && $departmentId == $projectDepartmentId);
+                $showEditFields = $laneEditable || $mentionEditUntil;
             @endphp
             @if ($showEditFields && $viewSource != 'website')
                 <div class="notes-section">
                     <div class="note-header">
                         <i class="icofont-ui-note me-2"></i>Add New Notes
                     </div>
+                    @if (!$laneEditable && $mentionEditUntil)
+                        <div class="small text-muted mb-2">
+                            <i class="icofont-info-circle me-1"></i>You were mentioned on this project, so you can add notes and files in this lane until {{ $mentionEditUntil->format('M j, Y g:i A') }}.
+                        </div>
+                    @endif
                     <div x-data="mentionHandler()" x-init="init()" class="position-relative">
                         <!-- VISIBLE textarea -->
                         <textarea class="form-control note-textarea bg-white" x-model="note" x-ref="noteInput" x-on:input="checkForMention"

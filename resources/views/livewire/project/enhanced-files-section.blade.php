@@ -404,13 +404,15 @@
         @php
             // A zone tab uploads only into the zone the project is currently in;
             // every other zone tab is a read-only list. A department tab keeps
-            // its own rule: only the department the project is in.
+            // its own rule: only the department the project is in, plus the
+            // user's own department while a mention link lends it.
             $showEditFields =
                 $allowUpload &&
                 ($zoneId
                     ? $zoneId == $projectZoneId
                     : ($ghost == 'ghost' && $departmentId == 7) ||
-                        ($ghost != 'ghost' && $departmentId == $projectDepartmentId));
+                        ($ghost != 'ghost' && $departmentId == $projectDepartmentId) ||
+                        ($mentionEditUntil ?? null));
         @endphp
         {{-- A follow up's own section (Utility Bills, Fire Approval Documents)
              takes the document here while that follow up is open, so it can be

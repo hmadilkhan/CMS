@@ -649,6 +649,37 @@ for two stints that really lasted 44 seconds and 15 seconds.
 
 Covered by `tests/Feature/TaskStintDurationTest.php`.
 
+## Mention link — edit another lane's Notes and Files
+
+An @mention's email (and bell) "View Project" link lends the mentioned employee
+their **own department's** lane on that project - **Notes and Files only**,
+never Department Fields or the move bar - without the project moving there.
+Example: project in Installation, Jereme (Engineering) is mentioned → from the
+link he can add Engineering notes and upload Engineering files.
+
+- Brain: `App\Services\MentionLaneEditService`. Lane = the user's departments in
+  `employee_departments` (not the note's lane - that is always the current one).
+- The link is `projects.mention-link` (`ProjectMentionLinkController`), signed
+  **relative** (so a proxy/scheme mismatch can't break it) and carries **no
+  expiry**: the only clock is `notes_mentions.edit_expires_at`, set at the
+  mention to `MENTION_EDIT_DAYS` (default 7, `config/mentions.php`) from now.
+  Keep it that way - it is what lets an already-emailed link be ended or
+  extended: `php artisan mentions:expiry end|extend [--days=N] [--user=ID]
+  [--project=ID] [--include-expired] [--dry-run]`. Changing the env value
+  affects new mentions only. Access starts when the user opens the link
+  (`edit_link_opened_at`). Wrong user or altered link → 403. Expired → project
+  opens read-only with a warning (`session('mention_link')`, shown above the
+  department tabs). A new mention starts a fresh window (editing a note
+  re-sends its mentions, so it does too).
+- `?department=<id>` on `projects.show` opens that department tab.
+- **Adding** a note/file is now checked on the server too
+  (`App\Livewire\Concerns\ChecksLaneEditAccess`): current lane, ghost
+  Pre-Inspection (dept 7), or an open mention grant - before, only the Blade
+  hid the controls and `departmentId` came from the browser. Zone tabs and
+  editing/deleting one's own note are unchanged. A note/file added through a
+  mention gets that department's latest task id, not the current lane's.
+- Covered by `tests/Feature/MentionLaneEditTest.php`.
+
 ## Project acceptance — adder prices
 
 The acceptance page (`projects/project-acceptance.blade.php`) shows a SNAPSHOT

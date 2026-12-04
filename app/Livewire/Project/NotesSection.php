@@ -3,6 +3,7 @@
 namespace App\Livewire\Project;
 
 use App\Livewire\Concerns\AuthorizesProjectAccess;
+use App\Livewire\Concerns\ChecksLaneEditAccess;
 use App\Models\DepartmentNote;
 use App\Models\Employee;
 use App\Models\NotesMention;
@@ -10,6 +11,7 @@ use App\Models\Project;
 use App\Models\ProjectZoneNote;
 use App\Models\User;
 use App\Notifications\NoteMentionedNotification;
+use App\Services\MentionLaneEditService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -19,6 +21,7 @@ use Livewire\Component;
 class NotesSection extends Component
 {
     use AuthorizesProjectAccess;
+    use ChecksLaneEditAccess;
 
     public $editingNoteId = null;
     #[Locked]
@@ -160,19 +163,24 @@ class NotesSection extends Component
     {
         // A zone note still records the project's department, so every existing
         // mention query keeps working; zone_id says it came from a zone tab.
-        NotesMention::create([
+        $lanes = app(MentionLaneEditService::class);
+
+        $mention = NotesMention::create([
             "project_id" => $this->projectId,
             "department_id" => $this->departmentId ?: $project->department_id,
             "zone_id" => $this->zoneId,
             "employee_id" => Employee::where('user_id', $user->id)->value('id'),
             "user_id" => $user->id,
+            "edit_expires_at" => $lanes->expiresAtFrom(),
         ]);
 
         // The notification is the only email a mention sends: it carries the
         // note and a link. A second plain email used to go out as well, which
         // doubled the mail and ran the SMTP account into its rate limit.
         try {
-            Notification::send($user, new NoteMentionedNotification($project, $cleanNote, auth()->user()));
+            // The link lends the user their own department's Notes and Files
+            // on this project until it expires (MentionLaneEditService).
+            Notification::send($user, new NoteMentionedNotification($project, $cleanNote, auth()->user(), $lanes->linkFor($mention)));
         } catch (\Exception $e) {
             Log::error('Notification send failed: ' . $e->getMessage());
         }
@@ -195,7 +203,7 @@ class NotesSection extends Component
     }
 
     /** The attributes a new note is created with, per mode. */
-    protected function noteAttributes(string $cleanNote): array
+    protected function noteAttributes(string $cleanNote, ?string $access = 'lane'): array
     {
         if ($this->inZoneMode()) {
             return [
@@ -208,7 +216,7 @@ class NotesSection extends Component
 
         return [
             "project_id" => $this->projectId,
-            "task_id" => $this->taskId,
+            "task_id" => $access === 'mention' ? $this->mentionLaneTaskId() : $this->taskId,
             "department_id" => $this->departmentId,
             "notes" => $cleanNote,
             "user_id" => auth()->user()->id,
@@ -221,6 +229,14 @@ class NotesSection extends Component
         $this->abortIfPublicWebsiteView();
 
         $this->validate();
+
+        $access = $this->laneAddAccess();
+        if ($access === null) {
+            $this->addError('departmentNote', $this->laneClosedMessage());
+
+            return;
+        }
+
         try {
             // Optional: get mentions from frontend (pass as hidden input or refetch from note)
             $project = Project::with("department")->findOrFail($this->projectId);
@@ -238,7 +254,7 @@ class NotesSection extends Component
                 $this->recordMention($user, $project, $cleanNote);
             }
 
-            ($this->noteModel())::create($this->noteAttributes($cleanNote));
+            ($this->noteModel())::create($this->noteAttributes($cleanNote, $access));
 
             $username = auth()->user()->name;
 
@@ -365,6 +381,7 @@ class NotesSection extends Component
             : DepartmentNote::where("project_id", $this->projectId)->where("department_id", $this->departmentId)->orderBy('id', "DESC")->get();
         $departmentId = $this->departmentId;
         $projectDepartmentId = $this->projectDepartmentId;
-        return view('livewire.project.notes-section', compact("notes", "departmentId", "projectDepartmentId"));
+        $mentionEditUntil = $this->mentionEditUntil();
+        return view('livewire.project.notes-section', compact("notes", "departmentId", "projectDepartmentId", "mentionEditUntil"));
     }
 }

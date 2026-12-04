@@ -10,4 +10,9 @@ class NotesMention extends Model
     use HasFactory;
 
     protected $guarded = [];
+
+    protected $casts = [
+        'edit_expires_at' => 'datetime',
+        'edit_link_opened_at' => 'datetime',
+    ];
 }

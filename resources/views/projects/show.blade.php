@@ -2821,10 +2821,19 @@
                                     </div>
                                 </div> --}}
                                 <div class="col-md-12">
+                                    @if (session('mention_link'))
+                                        <div class="alert alert-{{ session('mention_link.type') }} alert-dismissible fade show" role="alert">
+                                            <i class="icofont-info-circle me-2"></i>{{ session('mention_link.message') }}
+                                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                                        </div>
+                                    @endif
                                     @php
-                                        $activeDepartmentId = $departments->contains('id', $project->department_id)
-                                            ? $project->department_id
-                                            : optional($departments->first())->id;
+                                        $requestedDepartmentId = (int) request()->query('department');
+                                        $activeDepartmentId = $requestedDepartmentId && $departments->contains('id', $requestedDepartmentId)
+                                            ? $requestedDepartmentId
+                                            : ($departments->contains('id', $project->department_id)
+                                                ? $project->department_id
+                                                : optional($departments->first())->id);
                                     @endphp
                                     <ul class="nav nav-tabs project-department-tabs tab-body-header rounded justify-content-center mb-4"
                                         id="departmentDetailTabs" role="tablist">

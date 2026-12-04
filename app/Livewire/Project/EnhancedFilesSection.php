@@ -3,6 +3,7 @@
 namespace App\Livewire\Project;
 
 use App\Livewire\Concerns\AuthorizesProjectAccess;
+use App\Livewire\Concerns\ChecksLaneEditAccess;
 use App\Models\Project;
 use App\Models\ProjectFile;
 use App\Models\ProjectZoneFile;
@@ -16,6 +17,7 @@ use Livewire\WithFileUploads;
 class EnhancedFilesSection extends Component
 {
     use AuthorizesProjectAccess;
+    use ChecksLaneEditAccess;
 
     use WithFileUploads;
 
@@ -218,6 +220,14 @@ class EnhancedFilesSection extends Component
             return;
         }
 
+        $access = $this->laneAddAccess();
+        if ($access === null) {
+            $this->addError('files', $this->laneClosedMessage());
+
+            return;
+        }
+        $taskId = $access === 'mention' ? $this->mentionLaneTaskId() : $this->taskId;
+
         $username = auth()->user()->name;
         $project = Project::findOrFail($this->projectId);
 
@@ -235,7 +245,7 @@ class EnhancedFilesSection extends Component
                 "header_text" => 'Untitled',
             ] : [
                 "project_id" => $this->projectId,
-                "task_id" => $this->taskId,
+                "task_id" => $taskId,
                 "department_id" => $this->departmentId,
                 "filename" => $imageName,
                 "header_text" => 'Untitled',
@@ -315,6 +325,7 @@ class EnhancedFilesSection extends Component
                     ->get(),
                 'departmentId' => $this->departmentId,
                 'projectDepartmentId' => $this->projectDepartmentId,
+                'mentionEditUntil' => null,
             ]);
         }
 
@@ -334,7 +345,8 @@ class EnhancedFilesSection extends Component
         $followUpLabel = $canClearFollowUp
             ? app(DocumentFollowUpService::class)->label($this->followUpType())
             : null;
+        $mentionEditUntil = $this->mentionEditUntil();
 
-        return view('livewire.project.enhanced-files-section', compact("departmentFiles", "departmentId", "projectDepartmentId", "canClearFollowUp", "followUpLabel"));
+        return view('livewire.project.enhanced-files-section', compact("departmentFiles", "departmentId", "projectDepartmentId", "canClearFollowUp", "followUpLabel", "mentionEditUntil"));
     }
 }
