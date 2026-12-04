@@ -689,6 +689,7 @@
 
         .zone-status-info {
             display: flex;
+            flex: 1 1 auto;
             align-items: center;
             flex-wrap: wrap;
             gap: 0.5rem 0.85rem;
@@ -723,7 +724,38 @@
         }
 
         .zone-status-note {
+            display: inline-flex;
+            align-items: baseline;
+            gap: 0.4rem;
             max-width: 22rem;
+            min-width: 0;
+        }
+
+        .zone-status-note-text {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .zone-status-note-toggle {
+            flex-shrink: 0;
+            font-size: 0.78rem;
+            text-decoration: none;
+        }
+
+        /* Expanded: the note takes its own full-width line and wraps. */
+        .zone-status-note.is-expanded {
+            flex-basis: 100%;
+            max-width: none;
+            padding-left: 0;
+            border-left: 0;
+        }
+
+        .zone-status-note.is-expanded .zone-status-note-text {
+            overflow: visible;
+            white-space: pre-line;
+            overflow-wrap: anywhere;
         }
 
         .zone-status-action {

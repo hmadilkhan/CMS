@@ -14,6 +14,7 @@
         ? (int) $project->zone_entered_at->startOfDay()->diffInDays(now()->startOfDay())
         : null;
     $zoneAssignment = $project->zoneAssignment()->with('employee:id,name')->first();
+    $zoneNote = trim((string) optional($zoneAssignment)->note);
 @endphp
 
 <div class="col-md-12 mt-5">
@@ -41,9 +42,16 @@
             <span class="zone-status-meta" id="zoneAssigneeMeta">
                 <i class="icofont-user-alt-3 me-1"></i>{{ optional(optional($zoneAssignment)->employee)->name ?? 'Unassigned' }}
             </span>
-            @if (optional($zoneAssignment)->note)
-                <span class="zone-status-meta zone-status-note text-truncate" title="{{ $zoneAssignment->note }}">
-                    <i class="icofont-ui-note me-1"></i>{{ $zoneAssignment->note }}
+            {{-- One line by default; Show more opens the whole note on its own
+                 line under the bar, Show less folds it back. --}}
+            @if ($zoneNote !== '')
+                <span class="zone-status-meta zone-status-note">
+                    <i class="icofont-ui-note me-1"></i>
+                    <span class="zone-status-note-text">{{ $zoneNote }}</span>
+                    @if (\Illuminate\Support\Str::length($zoneNote) > 45 || str_contains($zoneNote, "\n"))
+                        <button type="button" class="btn btn-link p-0 zone-status-note-toggle" aria-expanded="false"
+                            onclick="var box = this.closest('.zone-status-note'); var open = box.classList.toggle('is-expanded'); this.textContent = open ? 'Show less' : 'Show more'; this.setAttribute('aria-expanded', open);">Show more</button>
+                    @endif
                 </span>
             @endif
         </div>
