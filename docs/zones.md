@@ -510,7 +510,9 @@ Everyone else sees no trace of the module.
   must keep the `$zoneId ? … : …` branch in `$showEditFields` intact, or one of
   the two modes silently loses its editor.
 - **`customers` has no `name` column** — it is `first_name` + `last_name`. The
-  board's search builds the full name by hand.
+  board's search builds the full name by hand. It also matches the customer's
+  address: street, city, state and zipcode each on their own, and the whole
+  address as typed with or without commas ("12 Oak St, Fresno, CA 93722").
 - **The board's cards are ajax-injected**, so the Move button's click handler in
   `move-modal.blade.php` is **delegated** off `document`. Binding it to the
   buttons directly works once and then silently dies on the next filter change.

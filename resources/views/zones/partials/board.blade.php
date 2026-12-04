@@ -511,7 +511,7 @@
     <div class="zone-board-search">
         <i class="icofont-search"></i>
         <input type="text" id="zoneBoardSearch" value="{{ $search }}"
-            placeholder="Search by project, code or customer" />
+            placeholder="Search by project, code, customer or address" />
     </div>
     @if ($isArchiveView)
         <button type="button" class="btn zone-board-archive" data-zone-board-archived="0">

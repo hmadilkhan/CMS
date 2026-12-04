@@ -383,9 +383,22 @@ class ZoneController extends Controller
                     $inner->where('projects.project_name', 'like', '%'.$search.'%')
                         ->orWhere('projects.code', 'like', '%'.$search.'%')
                         ->orWhereHas('customer', function ($customer) use ($search) {
-                            $customer->where('first_name', 'like', '%'.$search.'%')
-                                ->orWhere('last_name', 'like', '%'.$search.'%')
-                                ->orWhereRaw("concat(first_name, ' ', last_name) like ?", ['%'.$search.'%']);
+                            $like = '%'.$search.'%';
+
+                            $customer->where('first_name', 'like', $like)
+                                ->orWhere('last_name', 'like', $like)
+                                ->orWhereRaw("concat(first_name, ' ', last_name) like ?", [$like])
+                                // The address, field by field and as it is
+                                // usually typed - "12 Oak St, Fresno, CA 93722"
+                                // or the same without the commas. concat_ws
+                                // skips an empty (null) part instead of nulling
+                                // the whole string.
+                                ->orWhere('street', 'like', $like)
+                                ->orWhere('city', 'like', $like)
+                                ->orWhere('state', 'like', $like)
+                                ->orWhere('zipcode', 'like', $like)
+                                ->orWhereRaw("concat_ws(', ', street, city, concat_ws(' ', state, zipcode)) like ?", [$like])
+                                ->orWhereRaw("concat_ws(' ', street, city, state, zipcode) like ?", [$like]);
                         });
                 });
             })
