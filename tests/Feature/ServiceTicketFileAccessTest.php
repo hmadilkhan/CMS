@@ -167,6 +167,82 @@ class ServiceTicketFileAccessTest extends TestCase
         }
     }
 
+    /** The Funding Manager, after the migration, as it runs on a live database. */
+    private function fundingManager(): User
+    {
+        $fundingManager = $this->user('Funding Manager');
+
+        (require database_path('migrations/2026_12_04_000002_grant_ticket_permissions_to_funding_manager.php'))->up();
+
+        return $fundingManager->fresh();
+    }
+
+    public function test_the_migration_gives_the_funding_manager_view_create_and_edit_tickets(): void
+    {
+        $fundingManager = $this->fundingManager();
+
+        $this->assertTrue($fundingManager->can('View Tickets'));
+        $this->assertTrue($fundingManager->can('Create Tickets'));
+        $this->assertTrue($fundingManager->can('Edit Tickets'));
+
+        // Through permissions, not the Service Manager role: they stay out of
+        // the "Assigned Person" list and keep their own dashboard.
+        $this->assertFalse($fundingManager->hasRole('Service Manager'));
+    }
+
+    public function test_a_funding_manager_can_open_comment_on_and_resolve_a_ticket_they_did_not_raise(): void
+    {
+        Notification::fake();
+
+        $creator = $this->user();
+        $manager = $this->user('Service Manager');
+        $ticket = $this->ticketFile($creator)->ticket;
+        $ticket->update(['assigned_to' => $manager->id]);
+
+        $fundingManager = $this->fundingManager();
+
+        $this->actingAs($fundingManager)
+            ->get(route('service-tickets.details', $ticket->id))
+            ->assertOk()
+            ->assertSee('Update Status');
+
+        $this->actingAs($fundingManager)
+            ->post(route('service-tickets.comment', $ticket->id), ['comment' => 'NTP is waiting on this'])
+            ->assertRedirect();
+
+        $this->actingAs($fundingManager)
+            ->put(route('service-tickets.update', $ticket->id), ['status' => 'Resolved', 'notes' => 'Fixed'])
+            ->assertRedirect();
+
+        $this->assertSame('Resolved', $ticket->refresh()->status);
+        $this->assertSame('Fixed', $ticket->notes);
+        $this->assertSame(1, $ticket->comments()->count());
+    }
+
+    public function test_view_tickets_alone_opens_a_ticket_but_does_not_edit_it(): void
+    {
+        $ticket = $this->ticketFile($this->user())->ticket;
+
+        $viewer = $this->user();
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'View Tickets', 'guard_name' => 'web']);
+        $viewer->givePermissionTo('View Tickets');
+
+        $this->actingAs($viewer)
+            ->get(route('service-tickets.details', $ticket->id))
+            ->assertOk()
+            ->assertDontSee('Update Status');
+
+        $this->actingAs($viewer)
+            ->put(route('service-tickets.update', $ticket->id), ['status' => 'Resolved'])
+            ->assertForbidden();
+
+        $this->actingAs($viewer)
+            ->post(route('service-tickets.comment', $ticket->id), ['comment' => 'hi'])
+            ->assertForbidden();
+
+        $this->assertSame('Pending', $ticket->refresh()->status);
+    }
+
     public function test_the_all_tickets_dashboard_is_not_open_to_everyone(): void
     {
         $this->actingAs($this->user())

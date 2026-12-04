@@ -325,9 +325,8 @@
 
 <hr>
 @php
-    $isAssignedServiceManager = auth()->user()->hasRole('Service Manager') && (int) $ticket->assigned_to === (int) auth()->id();
-    $isTicketCreator = (int) $ticket->user_id === (int) auth()->id();
-    $canCommentOnTicket = $isAssignedServiceManager || $isTicketCreator;
+    $canEditTicket = $ticket->canBeEditedBy(auth()->user());
+    $canCommentOnTicket = $ticket->canBeCommentedOnBy(auth()->user());
 @endphp
 @if($canCommentOnTicket)
 <form id="commentForm" method="POST" action="{{ route('service-tickets.comment', $ticket->id) }}" enctype="multipart/form-data">
@@ -337,7 +336,7 @@
             <label for="comment" class="form-label fw-bold"><i class="icofont-comment me-2"></i>Add Comment</label>
             <textarea class="form-control" id="comment" name="comment" rows="3" style="border-radius: 10px; border: 2px solid #e9ecef;" placeholder="What are you working on? What's next?" required></textarea>
         </div>
-        @if($isAssignedServiceManager)
+        @if($canEditTicket)
             <div class="col-md-6 mb-3">
                 <label for="ticketstatus" class="form-label fw-bold"><i class="icofont-check-circled me-2"></i>Update Status</label>
                 <select class="form-select" id="ticketstatus" name="ticketstatus" style="border-radius: 10px; border: 2px solid #e9ecef; padding: 0.75rem;">
@@ -427,7 +426,7 @@ $('#commentForm').on('submit', function(e) {
         });
     };
 
-    @if($isAssignedServiceManager)
+    @if($canEditTicket)
         $.ajax({
             url: '/service-tickets/{{ $ticket->id }}',
             method: 'POST',

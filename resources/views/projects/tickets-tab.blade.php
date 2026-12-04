@@ -98,7 +98,7 @@
                                     <button class="btn btn-sm btn-primary text-white" onclick="viewTicketDetails({{ $ticket->id }})">
                                         <i class="icofont-eye"></i> View
                                     </button>
-                                    @if(auth()->user()->hasRole('Service Manager') && $ticket->assigned_to == auth()->id())
+                                    @if($ticket->canBeEditedBy(auth()->user()))
                                         <button class="btn btn-sm btn-primary" onclick="updateTicket({{ $ticket->id }})">
                                             Update
                                         </button>

@@ -2,15 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\ServiceTicket;
 use App\Models\ServiceTicketComment;
 use App\Models\ServiceTicketFile;
 use App\Models\User;
-use App\Notifications\ServiceTicketCreated;
 use App\Notifications\ServiceTicketCommentAdded;
+use App\Notifications\ServiceTicketCreated;
 use App\Notifications\ServiceTicketResolved;
 use App\Traits\MediaTrait;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -30,14 +30,14 @@ class ServiceTicketController extends Controller
         ]);
 
         $ticket = ServiceTicket::create($request->all() + ['user_id' => auth()->id()]);
-        
+
         if ($request->hasFile('files')) {
             foreach ($request->file('files') as $file) {
                 // $fileName = time() . '_' . $file->getClientOriginalName();
                 // $filePath = $file->storeAs('service_tickets', $fileName, 'public');
                 $result = $this->uploads($file, "tickets/", "");
                 $filePath = $result['filePath'];
-                
+
                 ServiceTicketFile::create([
                     'service_ticket_id' => $ticket->id,
                     'file_name' => $file->getClientOriginalName(),
@@ -48,28 +48,22 @@ class ServiceTicketController extends Controller
                 ]);
             }
         }
-        
+
         if ($request->assigned_to) {
             $assignedUser = User::find($request->assigned_to);
             if ($assignedUser) {
                 Notification::send($assignedUser, (new ServiceTicketCreated($ticket))->delay(now()->addSeconds(5)));
             }
         }
-        
+
         return back()->with('success', 'Ticket created successfully');
     }
 
     public function update(Request $request, ServiceTicket $ticket)
     {
-        // The same rule both ticket views already apply: they only offer the
-        // status control, and only send this request, when the signed-in user is
-        // the Service Manager the ticket is assigned to ($isAssignedServiceManager).
-        // The server was not asking, so a plain PUT resolved anybody's ticket.
-        abort_unless(
-            auth()->user()->hasRole('Service Manager')
-                && (int) $ticket->assigned_to === (int) auth()->id(),
-            403
-        );
+        // The same rule the ticket views apply before offering the status
+        // control: the assigned Service Manager, or a role with "Edit Tickets".
+        abort_unless($ticket->canBeEditedBy(auth()->user()), 403);
 
         $request->validate([
             'notes' => 'nullable|string',
@@ -78,14 +72,14 @@ class ServiceTicketController extends Controller
 
         $oldStatus = $ticket->status;
         $ticket->update($request->only(['notes', 'status']));
-        
+
         if ($oldStatus !== 'Resolved' && $request->status === 'Resolved') {
             $ticket->load(['creator', 'project', 'assignedUser']);
             if ($ticket->creator) {
                 Notification::send($ticket->creator, new ServiceTicketResolved($ticket));
             }
         }
-        
+
         return back()->with('success', 'Ticket updated successfully');
     }
 
@@ -118,10 +112,7 @@ class ServiceTicketController extends Controller
 
     public function addComment(Request $request, ServiceTicket $ticket)
     {
-        $canComment = ((int) $ticket->user_id === (int) auth()->id())
-            || (auth()->user()->hasRole('Service Manager') && (int) $ticket->assigned_to === (int) auth()->id());
-
-        abort_unless($canComment, 403);
+        abort_unless($ticket->canBeCommentedOnBy(auth()->user()), 403);
 
         $request->validate([
             'comment' => 'required|string',
@@ -138,7 +129,7 @@ class ServiceTicketController extends Controller
             foreach ($request->file('files') as $file) {
                 $fileName = time() . '_' . $file->getClientOriginalName();
                 $filePath = $file->storeAs('service_tickets', $fileName, 'public');
-                
+
                 ServiceTicketFile::create([
                     'service_ticket_id' => $ticket->id,
                     'comment_id' => $comment->id,
@@ -151,7 +142,6 @@ class ServiceTicketController extends Controller
             }
         }
 
-        
         $ticket->load('creator');
         // && $ticket->creator->id !== auth()->id()
         if ($ticket->creator) {
@@ -162,38 +152,20 @@ class ServiceTicketController extends Controller
     }
 
     /**
-     * The four ways a person belongs to a ticket, taken from what the code
-     * already does with them:
-     *
-     *  - Super Admin      HomeController sends them to the dashboard that lists
-     *                     every ticket and links straight to these pages.
-     *  - Service Manager  the role tickets are assigned to and worked by.
-     *  - the assignee     ServiceTicketController::dashboard() is exactly
-     *                     "tickets where assigned_to is me".
-     *  - the creator      both views compute $isTicketCreator from user_id and
-     *                     give them the comment box.
-     *
-     * Until now the ticket id alone opened any of it — a ticket's subject, notes,
-     * every comment and every attachment, for any signed-in user.
+     * Who may open a ticket is ServiceTicket::canBeViewedBy(). Without a check
+     * the ticket id alone opened any of it — a ticket's subject, notes, every
+     * comment and every attachment, for any signed-in user.
      */
     private function authorizeTicketAccess(ServiceTicket $ticket): void
     {
-        $user = auth()->user();
-        $userId = (int) $user->id;
-
-        abort_unless(
-            $user->hasAnyRole(['Super Admin', 'Service Manager'])
-                || (int) $ticket->user_id === $userId
-                || (int) $ticket->assigned_to === $userId,
-            403
-        );
+        abort_unless($ticket->canBeViewedBy(auth()->user()), 403);
     }
 
     public function showDetails(ServiceTicket $ticket)
     {
         $this->authorizeTicketAccess($ticket);
 
-        $ticket->load(['comments.user', 'comments.files', 'project', 'files' => function($q) {
+        $ticket->load(['comments.user', 'comments.files', 'project', 'files' => function ($q) {
             $q->whereNull('comment_id');
         }, 'files.uploader']);
         return view('service-tickets.details', compact('ticket'));
@@ -203,7 +175,7 @@ class ServiceTicketController extends Controller
     {
         $this->authorizeTicketAccess($ticket);
 
-        $ticket->load(['comments.user', 'comments.files', 'project', 'assignedUser', 'files' => function($q) {
+        $ticket->load(['comments.user', 'comments.files', 'project', 'assignedUser', 'files' => function ($q) {
             $q->whereNull('comment_id');
         }, 'files.uploader']);
         return view('service-tickets.admin-details', compact('ticket'));
