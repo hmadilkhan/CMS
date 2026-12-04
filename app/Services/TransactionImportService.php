@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AccountTransaction;
+use App\Models\FinanceOption;
 use App\Models\Payee;
 use App\Models\Project;
 use App\Models\User;
@@ -351,6 +352,49 @@ class TransactionImportService
             ->take($limit)
             ->mapWithKeys(fn ($id) => [$id => $this->projectIndex()['projects'][$id]])
             ->all();
+    }
+
+    /**
+     * What each row's Milestone dropdown offers: the milestones of the
+     * project's finance option (active ones, in the editor's order).
+     * `projects` maps a project id to its option, `options` an option to its
+     * name and milestone names; an option without milestones is left out, so
+     * its rows keep a free-text box.
+     *
+     * @return array{projects: array<int, int>, options: array<int, array{name: string, milestones: string[]}>}
+     */
+    public function milestoneChoices(array $projectIds): array
+    {
+        $wanted = array_flip(array_map('intval', $projectIds));
+
+        if ($wanted === []) {
+            return ['projects' => [], 'options' => []];
+        }
+
+        // Newest finance row last, so it is the one kept per project.
+        $projectOptions = collect(DB::table('projects')
+            ->join('customer_finances', 'customer_finances.customer_id', '=', 'projects.customer_id')
+            ->whereNull('projects.deleted_at')
+            ->whereNull('customer_finances.deleted_at')
+            ->whereNotNull('customer_finances.finance_option_id')
+            ->orderBy('customer_finances.id')
+            ->pluck('customer_finances.finance_option_id', 'projects.id'))
+            ->filter(fn ($optionId, $projectId) => isset($wanted[$projectId]))
+            ->map(fn ($optionId) => (int) $optionId);
+
+        $options = FinanceOption::whereIn('id', $projectOptions->unique()->values())
+            ->with(['milestones' => fn ($q) => $q->where('is_active', true)])
+            ->get(['id', 'name'])
+            ->filter(fn (FinanceOption $option) => $option->milestones->isNotEmpty())
+            ->mapWithKeys(fn (FinanceOption $option) => [$option->id => [
+                'name' => (string) $option->name,
+                'milestones' => $option->milestones->pluck('label')->map(fn ($l) => (string) $l)->unique()->values()->all(),
+            ]]);
+
+        return [
+            'projects' => $projectOptions->filter(fn ($optionId) => $options->has($optionId))->all(),
+            'options' => $options->all(),
+        ];
     }
 
     /** Projects a user may pick for a row the file could not place, as id => name. */

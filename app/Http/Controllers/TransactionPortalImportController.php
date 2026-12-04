@@ -65,13 +65,23 @@ class TransactionPortalImportController extends Controller
         ], now()->addMinutes(self::CACHE_MINUTES));
 
         $needsChoice = collect($rows)->contains(fn ($r) => ! $r['project_id'] || $r['match'] === 'partial');
+        $projects = $needsChoice ? $this->importer->pickableProjects($user) : [];
+
+        // Every project a row can end up on: matched, offered, or pickable.
+        $projectIds = collect($rows)
+            ->flatMap(fn ($r) => array_merge([$r['project_id']], array_keys($r['candidates'])))
+            ->merge(array_keys($projects))
+            ->filter()
+            ->unique()
+            ->all();
 
         return view('transaction-portal.import', [
             'step' => 'preview',
             'token' => $token,
             'fileName' => $file->getClientOriginalName(),
             'rows' => $rows,
-            'projects' => $needsChoice ? $this->importer->pickableProjects($user) : [],
+            'projects' => $projects,
+            'milestones' => $this->importer->milestoneChoices($projectIds),
             'payees' => array_values(AccountTransaction::payeeChoices()),
         ]);
     }

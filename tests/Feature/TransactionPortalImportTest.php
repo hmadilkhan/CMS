@@ -413,6 +413,51 @@ class TransactionPortalImportTest extends TestCase
         $this->assertSame($burlwood->id, $rows[2]['project_id']);
     }
 
+    public function test_the_milestone_dropdown_offers_the_milestones_of_each_projects_finance_option(): void
+    {
+        $option = \App\Models\FinanceOption::create([
+            'name' => 'Wheelhouse Credit Union', 'loan_id' => 0, 'holdback' => 0,
+            'dollar_watt_value' => 0, 'pto_restriction' => 0, 'no_of_days' => 0, 'milestone_enabled' => 1,
+        ]);
+        foreach ([['m1', 'Milestone 1', true], ['m2', 'Milestone 2', true], ['old', 'Old Milestone', false]] as $i => [$key, $label, $active]) {
+            $option->milestones()->create([
+                'key' => $key, 'label' => $label, 'sort_order' => $i + 1, 'is_active' => $active,
+                'payee' => 'customer', 'trigger_type' => 'project_created',
+                'amount_type' => 'fixed', 'amount_value' => 100, 'amount_base' => 'contract_amount',
+            ]);
+        }
+        $bare = \App\Models\FinanceOption::create([
+            'name' => 'Cash', 'loan_id' => 0, 'holdback' => 0,
+            'dollar_watt_value' => 0, 'pto_restriction' => 0, 'no_of_days' => 0,
+        ]);
+
+        $paul = $this->project('Paul-Wilhite', 'Paul', 'Wilhite');
+        $shu = $this->project('Shu Hui-Yang', 'Shu Hui', 'Yang');
+        $grace = $this->project('Grace-Liu', 'Grace', 'Liu');
+        foreach ([[$paul, $option], [$shu, $bare]] as [$project, $financeOption]) {
+            \App\Models\CustomerFinance::create([
+                'customer_id' => $project->customer_id, 'finance_option_id' => $financeOption->id,
+                'contract_amount' => 40000, 'redline_costs' => 0, 'adders' => 0, 'commission' => 0,
+                'dealer_fee' => 0, 'dealer_fee_amount' => 0,
+            ]);
+        }
+
+        $response = $this->preview($this->user(), $this->sheet([
+            ['Paul Wilhite', 'Customer', 'Milestone 1', '100'],
+            ['Spencer Fabian', 'Customer', 'Milestone 2', '100'], // unmatched: picked on the page
+        ]))->assertOk();
+
+        $choices = $response->viewData('milestones');
+
+        // Active milestones only, in order; an option without milestones keeps a text box.
+        $this->assertSame([$option->id => ['name' => 'Wheelhouse Credit Union', 'milestones' => ['Milestone 1', 'Milestone 2']]], $choices['options']);
+        // Every pickable project is mapped, so a project picked on the page gets its option's list too.
+        $this->assertSame($option->id, $choices['projects'][$paul->id]);
+        $this->assertArrayNotHasKey($shu->id, $choices['projects']);
+        $this->assertArrayNotHasKey($grace->id, $choices['projects']);
+        $response->assertSee('id="tpi-milestones"', false);
+    }
+
     public function test_an_expired_upload_is_asked_for_again(): void
     {
         $this->actingAs($this->user())

@@ -353,6 +353,14 @@ also require) opens `/transaction-portal/import`. Files:
      ticks them. The date is not part of the key - the client's sheet has none.
      The milestone is compared by its words in any order (`milestoneKey()`), so
      `Storage Milestone 2` matches an older row keyed in as `Milestone 2 - Storage`.
+   - **Milestone** is a dropdown of the project's finance option milestones
+     (active rows, editor order; `TransactionImportService::milestoneChoices()`).
+     The file's milestone is selected when it matches one by its words in any
+     order; when it matches none it stays on offer under "As in the file", so
+     nothing in the sheet is lost. Picking a project on the page rebuilds the
+     list for that project's option. No project, no finance option, or an
+     option without milestones -> a text box as before. The server still takes
+     any milestone text (the dropdown is a guide, not a rule).
    - A payee that does not exist is created at import (`findOrCreateByLabel`)
      and listed as "New payee" first.
    - The page checks ticked rows before posting (project and values filled,

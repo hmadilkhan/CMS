@@ -127,6 +127,7 @@
             $ready = $rowsC->filter(fn ($r) => empty($r['errors']) && $r['project_id'] && $r['match'] !== 'partial' && ! $r['duplicate']);
             $newPayees = $rowsC->where('payee_new', true)->pluck('payee_label')->unique(fn ($label) => mb_strtolower($label))->values();
         @endphp
+        <script type="application/json" id="tpi-milestones">@json($milestones, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)</script>
         <datalist id="tpi-payees">
             @foreach ($payees as $label)
                 <option value="{{ $label }}"></option>
@@ -216,7 +217,9 @@
                                 </td>
                                 <td><input class="form-control" name="{{ $field }}[payee]" value="{{ $row['payee_label'] }}" list="tpi-payees" maxlength="100" data-required aria-label="Payee">
                                     @if ($row['payee_new'])<span class="chip new mt-1">New payee</span>@endif</td>
-                                <td><input class="form-control" name="{{ $field }}[milestone]" value="{{ $row['milestone'] }}" maxlength="255" data-required aria-label="Milestone"></td>
+                                {{-- The script turns this into a dropdown of the project's finance option milestones. --}}
+                                <td class="tpi-milestone" data-file="{{ $row['milestone'] }}" data-option="{{ $row['project_id'] ? ($milestones['projects'][$row['project_id']] ?? '') : '' }}">
+                                    <input class="form-control" name="{{ $field }}[milestone]" value="{{ $row['milestone'] }}" maxlength="255" data-required data-milestone aria-label="Milestone"></td>
                                 <td><input class="form-control num" name="{{ $field }}[amount]" value="{{ $row['amount'] !== null ? number_format($row['amount'], 2, '.', '') : '' }}" inputmode="decimal" data-required data-amount aria-label="Amount"></td>
                                 <td><input class="form-control" type="date" name="{{ $field }}[date]" value="{{ $row['date'] }}" data-required aria-label="Date"></td>
                                 <td>
@@ -261,6 +264,7 @@
 .tpi .tpi-project { min-width: 240px; }
 .tpi .tpi-name { min-width: 150px; }
 .tpi .tpi-project .select2-container { width: 100% !important; min-width: 220px; }
+.tpi table.tpi-edit .tpi-milestone .form-select { min-width: 170px; }
 </style>
 @endsection
 
@@ -272,6 +276,87 @@
     if (!form) return;
 
     function rows() { return Array.prototype.slice.call(form.querySelectorAll('tr[data-row]')); }
+
+    // Milestone: a dropdown of the project's finance option milestones. The
+    // file's own wording stays on offer when it is not one of them, so nothing
+    // in the file is lost; a project whose option has no milestones (or no
+    // project) keeps a text box.
+    var MS = JSON.parse(document.getElementById('tpi-milestones').textContent || '{}');
+    MS.projects = MS.projects || {};
+    MS.options = MS.options || {};
+
+    // Words in any order, like the duplicate check: "Milestone 2 - Storage" = "Storage Milestone 2".
+    function msKey(s) { return String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' '); }
+
+    function option(value, text, selected) {
+        var o = document.createElement('option');
+        o.value = value;
+        o.textContent = text;
+        o.selected = !!selected;
+        return o;
+    }
+
+    function setMilestone(td, optionId) {
+        var old = td.querySelector('[data-milestone]');
+        var current = old.value;
+        var file = td.dataset.file || '';
+        var opt = optionId ? MS.options[optionId] : null;
+        var el;
+
+        if (!opt) {
+            if (old.tagName === 'INPUT') return;
+            el = document.createElement('input');
+            el.className = 'form-control';
+            el.maxLength = 255;
+            el.value = current;
+        } else {
+            el = document.createElement('select');
+            el.className = 'form-select';
+            var keys = opt.milestones.map(msKey);
+            // Keep what is chosen when the new option has it, else the file's milestone.
+            var pick = keys.indexOf(msKey(current)) !== -1 ? msKey(current) : msKey(file);
+            var fileListed = file === '' || keys.indexOf(msKey(file)) !== -1;
+
+            el.appendChild(option('', 'Select milestone…', false));
+            var group = document.createElement('optgroup');
+            group.label = opt.name + ' milestones';
+            opt.milestones.forEach(function (label, i) { group.appendChild(option(label, label, keys[i] === pick)); });
+            el.appendChild(group);
+
+            if (!fileListed) {
+                var fromFile = document.createElement('optgroup');
+                fromFile.label = 'As in the file';
+                fromFile.appendChild(option(file, file, keys.indexOf(pick) === -1));
+                el.appendChild(fromFile);
+            }
+        }
+
+        el.name = old.name;
+        el.disabled = old.disabled;
+        el.setAttribute('data-required', '');
+        el.setAttribute('data-milestone', '');
+        el.setAttribute('aria-label', 'Milestone');
+        old.replaceWith(el);
+    }
+
+    function projectPicked(select) {
+        var v = select.value;
+        var td = select.closest('tr').querySelector('.tpi-milestone');
+        setMilestone(td, v && v !== 'misc' ? MS.projects[v] : null);
+    }
+
+    rows().forEach(function (tr) {
+        var td = tr.querySelector('.tpi-milestone');
+        var picker = tr.querySelector('select.proj-select');
+        setMilestone(td, picker ? (picker.value && picker.value !== 'misc' ? MS.projects[picker.value] : null) : td.dataset.option);
+    });
+
+    // Select2 reports a pick through jQuery only.
+    if (window.jQuery) {
+        jQuery(form).on('change', 'select.proj-select', function () { projectPicked(this); });
+    } else {
+        form.addEventListener('change', function (e) { if (e.target.matches('select.proj-select')) projectPicked(e.target); });
+    }
 
     // A row left out sends nothing: its inputs are disabled.
     function setIncluded(tr, on) {
