@@ -579,7 +579,7 @@
         const lateLine = late.length ? '<span class="bad-text">' + plural(late.length, 'item') + ' overdue · ' + money(sum(late)) + '</span>' : 'Nothing overdue';
         const tiles = [];
         if (has('ear')) {
-            tiles.push('<div class="tile"><span class="k"><span class="dot in"></span>Expected in</span><span class="v">' + money(sum(openOf('ear'))) + '</span><span class="s">' + plural(openOf('ear').length, 'payment') + ' still to arrive</span></div>');
+            tiles.push('<div class="tile"><span class="k"><span class="dot in"></span>Accounts Receivable Due This ' + (S.mode === 'month' ? 'Month' : 'Week') + '</span><span class="v">' + money(sum(openOf('ear'))) + '</span><span class="s">' + plural(openOf('ear').length, 'payment') + ' still to arrive</span></div>');
         }
         if (has('aar')) {
             const due = sum(PAYABLES.flatMap(openOf));
@@ -741,12 +741,15 @@
         const fields = COLS[r.b].map(c => '<dt>' + c[0] + '</dt><dd>' + (c[0] === 'Project Name' ? esc(r.project) : c[1](r)) + '</dd>');
         if (r.milestone && !COLS[r.b].some(c => c[0] === 'Milestone')) fields.splice(1, 0, '<dt>Milestone</dt><dd>' + esc(r.milestone) + '</dd>');
         if (r.details) fields.push('<dt>Details</dt><dd>' + esc(r.details) + '</dd>');
+        // A finance milestone: what released it to Expected AR, and when its email went.
+        if (r.emailTrigger) fields.push('<dt>Email Trigger</dt><dd>' + esc(r.emailTrigger) + (r.emailTriggerDate ? ' · ' + us(r.emailTriggerDate) : '') + '</dd>');
+        if (r.emailSent) fields.push('<dt>Email Sent</dt><dd>' + us(r.emailSent) + '</dd>');
         let extra = paymentsBox(r);
         // Less than the balance is a part payment: the row stays open for the rest,
         // unless it is ticked as the last one (closed short).
         const lastBox = '<label class="check"><input type="checkbox" id="st-final"> <span>This is the last payment: close it even if it is less than the balance</span></label>';
         if (r.b === 'ear' && open) {
-            extra += '<form class="box" id="settle-form"><h4>Record payment received</h4><p>Enter what came in. Less than the ' + money(r.amount) + ' ' + (r.paid > 0 ? 'balance' : 'expected') + ' is a part payment: it stays here for the rest, and each payment shows in Actual AR on the day it arrived. When the Labor and Material invoices are on file, the sales partner’s commission is raised, due the Friday of the following week.</p>' +
+            extra += '<form class="box" id="settle-form"><h4>Record payment received</h4><p>Enter what came in. Less than the ' + money(r.amount) + ' ' + (r.paid > 0 ? 'balance' : 'expected') + ' is a part payment: it stays here for the rest, and each payment shows in Actual AR on the day it arrived.</p>' +
                 '<div class="row2"><div class="field"><label for="st-amt">Amount received</label><input id="st-amt" type="number" step="0.01" min="0.01" value="' + Number(r.amount).toFixed(2) + '" required></div>' +
                 '<div class="field"><label for="st-date">Date received</label><input id="st-date" type="date" value="' + iso(TODAY) + '" required></div></div>' +
                 lastBox + '<div><button class="tp-btn primary" type="submit">Record payment</button></div></form>';

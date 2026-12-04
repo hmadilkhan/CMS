@@ -10,6 +10,9 @@
     <td class="ms-col-num"><span class="ms-row-number"></span></td>
     <td>
         <input type="hidden" data-field="id" name="milestones[{{ $index }}][id]" value="{{ $row['id'] ?? '' }}">
+        {{-- How other rows point at this one ("When milestones close"): a saved
+             row's key; the script gives a new row a temporary one. --}}
+        <input type="hidden" class="milestone-ref" data-field="ref" name="milestones[{{ $index }}][ref]" value="{{ $row['ref'] ?? '' }}">
         <input type="text" class="form-control" data-field="label"
             name="milestones[{{ $index }}][label]" value="{{ $row['label'] ?? '' }}"
             placeholder="Milestone name" aria-label="Milestone name" required>
@@ -18,7 +21,7 @@
         @enderror
     </td>
     <td>
-        <select class="form-select" data-field="trigger" name="milestones[{{ $index }}][trigger]" aria-label="Trigger" required>
+        <select class="form-select milestone-trigger" data-field="trigger" name="milestones[{{ $index }}][trigger]" aria-label="Trigger" required>
             @if (!empty($row['trigger']) && !collect($milestoneTriggers)->contains(fn ($group) => array_key_exists($row['trigger'], $group)))
                 <option value="{{ $row['trigger'] }}" selected>Unavailable trigger - choose another</option>
             @endif
@@ -31,6 +34,36 @@
             @endforeach
         </select>
         @error("milestones.$index.trigger")
+            <div class="ms-error">{{ $message }}</div>
+        @enderror
+        {{-- "When milestones close": the rows it waits for. The script draws
+             one checkbox per other row and keeps the hidden list in step. --}}
+        <input type="hidden" class="milestone-watch" data-field="watch" name="milestones[{{ $index }}][watch]" value="{{ $row['watch'] ?? '' }}">
+        <div class="ms-watch" style="display: none">
+            <span class="ms-watch-title">Fires when all of these are closed:</span>
+            <div class="ms-watch-list"></div>
+        </div>
+        @error("milestones.$index.watch")
+            <div class="ms-error">{{ $message }}</div>
+        @enderror
+    </td>
+    <td>
+        {{-- When the accounting email goes. The transaction is raised by the
+             Trigger; the email waits for this (e.g. Permit Approval Date) -
+             "With the transaction" sends it straight away. --}}
+        <select class="form-select milestone-email-trigger" data-field="email_trigger" name="milestones[{{ $index }}][email_trigger]" aria-label="Email trigger">
+            @if (!empty($row['email_trigger']) && !collect($milestoneEmailTriggers)->contains(fn ($group) => array_key_exists($row['email_trigger'], $group)))
+                <option value="{{ $row['email_trigger'] }}" selected>Unavailable trigger - choose another</option>
+            @endif
+            @foreach ($milestoneEmailTriggers as $group => $options)
+                <optgroup label="{{ $group }}">
+                    @foreach ($options as $value => $label)
+                        <option value="{{ $value }}" @selected((string) ($row['email_trigger'] ?? '') === (string) $value)>{{ $label }}</option>
+                    @endforeach
+                </optgroup>
+            @endforeach
+        </select>
+        @error("milestones.$index.email_trigger")
             <div class="ms-error">{{ $message }}</div>
         @enderror
     </td>
@@ -76,6 +109,15 @@
         @error("milestones.$index.payee")
             <div class="ms-error">{{ $message }}</div>
         @enderror
+    </td>
+    <td>
+        {{-- Receivable: money in (Expected AR). Payable: money out, a negative
+             transaction in the payee's payable lane (e.g. Commission Payable). --}}
+        <select class="form-select milestone-direction" data-field="direction" name="milestones[{{ $index }}][direction]" aria-label="Direction">
+            @foreach (\App\Services\FinanceMilestoneService::DIRECTIONS as $value => $label)
+                <option value="{{ $value }}" @selected(($row['direction'] ?? 'in') === $value)>{{ $label }}</option>
+            @endforeach
+        </select>
     </td>
     <td>
         {{-- The hidden 0 is posted when the switch is off; checked, the 1 after it wins. --}}

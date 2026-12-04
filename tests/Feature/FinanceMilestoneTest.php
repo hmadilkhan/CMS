@@ -678,4 +678,443 @@ class FinanceMilestoneTest extends TestCase
             ->assertSee('<option value="__new__">+ Add new payee', false)
             ->assertSee('id="milestone_payee_modal"', false);
     }
+
+    /**
+     * Solar + Battery Milestone 1 on Project Create, and Commission 1 / 2 that
+     * wait for them: half the commission once both M1 rows are closed, the
+     * rest once both M2 rows are.
+     */
+    private function commissionOption(): FinanceOption
+    {
+        return $this->financeOption([
+            ['label' => 'Solar Milestone 1', 'trigger_type' => 'project_created', 'amount_type' => 'percent', 'amount_value' => 70, 'amount_base' => 'solar_tpo_credit', 'payee' => 'others'],
+            ['label' => 'Battery Milestone 1', 'trigger_type' => 'project_created', 'amount_type' => 'percent', 'amount_value' => 70, 'amount_base' => 'battery_tpo_credit', 'payee' => 'others'],
+            ['label' => 'Commission 1', 'trigger_type' => 'milestone_closed', 'trigger_milestone_keys' => ['m_0', 'm_1'], 'amount_type' => 'percent', 'amount_value' => 50, 'amount_base' => 'commission', 'payee' => 'sales_partner', 'direction' => 'out'],
+            ['label' => 'Solar Milestone 2', 'trigger_type' => 'project_created', 'amount_type' => 'percent', 'amount_value' => 30, 'amount_base' => 'solar_tpo_credit', 'payee' => 'others'],
+            ['label' => 'Battery Milestone 2', 'trigger_type' => 'project_created', 'amount_type' => 'percent', 'amount_value' => 30, 'amount_base' => 'battery_tpo_credit', 'payee' => 'others'],
+            ['label' => 'Commission 2', 'trigger_type' => 'milestone_closed', 'trigger_milestone_keys' => ['m_3', 'm_4'], 'amount_type' => 'remaining', 'amount_value' => null, 'amount_base' => 'commission', 'payee' => 'sales_partner', 'direction' => 'out'],
+        ]);
+    }
+
+    private function close(Project $project, string $milestone, string $date): void
+    {
+        AccountTransaction::where('project_id', $project->id)->where('milestone', $milestone)->firstOrFail()
+            ->update(['status' => AccountTransaction::STATUS_CLOSED, 'settled_amount' => 1, 'settled_date' => $date]);
+    }
+
+    private function transaction(Project $project, string $milestone): ?AccountTransaction
+    {
+        return AccountTransaction::where('project_id', $project->id)->where('milestone', $milestone)->first();
+    }
+
+    public function test_a_commission_fires_when_the_last_of_its_milestones_closes(): void
+    {
+        $project = $this->project($this->commissionOption());
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+
+        $this->assertNull($this->transaction($project, 'Commission 1'), 'Nothing is closed yet.');
+
+        $this->close($project, 'Battery Milestone 1', '2026-12-01');
+        $this->assertNull($this->transaction($project, 'Commission 1'), 'Solar Milestone 1 is still open.');
+
+        $this->close($project, 'Solar Milestone 1', '2026-12-03');
+        $commission = $this->transaction($project, 'Commission 1');
+        $this->assertNotNull($commission, 'Both are closed: Commission 1 fires on the last one.');
+        $this->assertEquals(-1000, (float) $commission->amount, '50% of the customer\'s 2,000 commission, paid out.');
+        $this->assertSame('sales_partner', $commission->payee);
+        $this->assertSame('2026-12-03', \Carbon\Carbon::parse($commission->transaction_date)->toDateString(), 'Dated the day the last one was settled.');
+        $this->assertNull($this->transaction($project, 'Commission 2'), 'Commission 2 waits for the M2 rows.');
+
+        $this->close($project, 'Solar Milestone 2', '2026-12-10');
+        $this->close($project, 'Battery Milestone 2', '2026-12-12');
+        $this->assertEquals(-1000, (float) $this->transaction($project, 'Commission 2')->amount, 'Remaining of the commission.');
+
+        // Reopened and closed again: never a second one.
+        $this->transaction($project, 'Solar Milestone 1')->update(['status' => AccountTransaction::STATUS_OPEN]);
+        $this->close($project, 'Solar Milestone 1', '2026-12-15');
+        $this->assertSame(1, AccountTransaction::where('project_id', $project->id)->where('milestone', 'Commission 1')->count());
+    }
+
+    public function test_a_watched_milestone_that_raises_nothing_is_not_waited_for(): void
+    {
+        $project = $this->project($this->commissionOption());
+        $project->customer->finances->update(['battery_tpo_credit' => 0, 'third_party_credit' => 15000, 'customer_portion' => 45000]);
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project->refresh());
+
+        $this->assertNull($this->transaction($project, 'Battery Milestone 1'), 'No battery credit: nothing to raise.');
+
+        $this->close($project, 'Solar Milestone 1', '2026-12-03');
+
+        $this->assertEquals(-1000, (float) $this->transaction($project, 'Commission 1')?->amount, 'Fires on Solar alone.');
+    }
+
+    public function test_a_watched_milestone_that_can_still_fire_is_waited_for(): void
+    {
+        $option = $this->financeOption([
+            ['label' => 'Solar Milestone 1', 'trigger_type' => 'project_created', 'amount_type' => 'percent', 'amount_value' => 70, 'amount_base' => 'solar_tpo_credit'],
+            ['label' => 'Inspection', 'trigger_type' => 'project_date', 'trigger_field' => 'inspection_approval_date', 'amount_type' => 'fixed', 'amount_value' => 500],
+            ['label' => 'Commission 1', 'trigger_type' => 'milestone_closed', 'trigger_milestone_keys' => ['m_0', 'm_1'], 'amount_type' => 'fixed', 'amount_value' => 300, 'amount_base' => 'commission'],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+        $service->triggerProjectCreated($project);
+
+        $this->close($project, 'Solar Milestone 1', '2026-12-03');
+        $this->assertNull($this->transaction($project, 'Commission 1'), 'Inspection has not fired yet, but it will.');
+
+        $project->forceFill(['inspection_approval_date' => '2026-12-08'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['inspection_approval_date']);
+        $this->close($project, 'Inspection', '2026-12-09');
+
+        $this->assertEquals(300, (float) $this->transaction($project, 'Commission 1')?->amount);
+    }
+
+    public function test_the_editor_saves_a_row_waiting_on_rows_created_in_the_same_save(): void
+    {
+        $admin = $this->superAdmin();
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['ref' => 'new_a'] + $this->row('Solar Milestone 1', 'project_created', 'percent', 70, 'solar_tpo_credit'),
+            ['ref' => 'new_b'] + $this->row('Battery Milestone 1', 'project_created', 'percent', 70, 'battery_tpo_credit'),
+            ['ref' => 'new_c', 'watch' => 'new_a,new_b'] + $this->row('Commission 1', 'milestone_closed', 'percent', 50, 'commission', 'sales_partner'),
+        ]))->assertSessionHasNoErrors();
+
+        $rows = FinanceOption::where('name', 'Dynamic Financing')->firstOrFail()->milestones()->get()->keyBy('label');
+        $commission = $rows['Commission 1'];
+
+        $this->assertSame('milestone_closed', $commission->trigger_type);
+        $this->assertSame('commission', $commission->amount_base);
+        $this->assertSame([$rows['Solar Milestone 1']->key, $rows['Battery Milestone 1']->key], $commission->trigger_milestone_keys);
+
+        // Re-saved from the editor (refs are now keys), the link holds.
+        $this->actingAs($admin)->post(route('finance.option.update'), ['id' => $commission->finance_option_id] + $this->financeOptionPayload(
+            $rows->values()->map(fn ($row) => app(FinanceMilestoneService::class)->formRow($row))->all()
+        ))->assertSessionHasNoErrors();
+
+        $this->assertSame([$rows['Solar Milestone 1']->key, $rows['Battery Milestone 1']->key], $commission->refresh()->trigger_milestone_keys);
+    }
+
+    public function test_the_editor_refuses_a_row_that_waits_on_nothing_itself_or_a_circle(): void
+    {
+        $admin = $this->superAdmin();
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['ref' => 'a', 'watch' => ''] + $this->row('A', 'milestone_closed', 'fixed', 10),
+        ]))->assertSessionHasErrors('milestones.0.watch');
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['ref' => 'a', 'watch' => 'a'] + $this->row('A', 'milestone_closed', 'fixed', 10),
+        ]))->assertSessionHasErrors('milestones.0.watch');
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['ref' => 'a', 'watch' => 'b'] + $this->row('A', 'milestone_closed', 'fixed', 10),
+            ['ref' => 'b', 'watch' => 'a'] + $this->row('B', 'milestone_closed', 'fixed', 10),
+        ]))->assertSessionHasErrors('milestones.0.watch');
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['ref' => 'a', 'watch' => 'gone'] + $this->row('A', 'milestone_closed', 'fixed', 10),
+        ]))->assertSessionHasErrors('milestones.0.watch');
+    }
+
+    public function test_the_editor_offers_the_commission_base_and_the_milestone_closed_trigger(): void
+    {
+        $this->actingAs($this->superAdmin())
+            ->get(route('finance.option.types'))
+            ->assertOk()
+            ->assertSee('<option value="commission"', false)
+            ->assertSee('<option value="milestone_closed"', false);
+    }
+
+    private function emailRecipient(): void
+    {
+        \App\Models\FinanceMilestoneEmailRecipient::create(['email' => 'accounts@example.test', 'mode' => FinanceMilestoneService::MODE_TEST, 'is_active' => true]);
+    }
+
+    private function mailedFor(string $milestone): int
+    {
+        return Queue::pushed(\App\Jobs\SendHtmlEmailJob::class, fn ($job) => str_ends_with($job->subject, ' - '.$milestone))->count();
+    }
+
+    public function test_a_milestone_raised_on_project_create_emails_only_when_its_email_trigger_happens(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Deal Review', 'trigger_type' => 'project_created', 'amount_type' => 'fixed', 'amount_value' => 1000],
+            ['label' => 'Permit Approval Date', 'trigger_type' => 'project_created', 'email_trigger' => 'project_date:permitting_approval_date', 'amount_type' => 'percent', 'amount_value' => 50],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+
+        $service->triggerProjectCreated($project);
+
+        $this->assertNotNull($this->transaction($project, 'Permit Approval Date'), 'The transaction is raised on Project Create.');
+        $this->assertSame(1, $this->mailedFor('Deal Review'), 'No email trigger: mailed with the transaction.');
+        $this->assertSame(0, $this->mailedFor('Permit Approval Date'), 'Waits for the Permit Approval Date.');
+
+        // Another date saved: still waiting.
+        $project->forceFill(['solar_install_date' => '2026-12-01'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['solar_install_date']);
+        $this->assertSame(0, $this->mailedFor('Permit Approval Date'));
+
+        // The field posted empty is not "entered".
+        $service->triggerDateMilestones($project, ['permitting_approval_date']);
+        $this->assertSame(0, $this->mailedFor('Permit Approval Date'));
+
+        $project->forceFill(['permitting_approval_date' => '2026-12-05'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['permitting_approval_date']);
+        $this->assertSame(1, $this->mailedFor('Permit Approval Date'), 'Entered: the email goes.');
+
+        $job = Queue::pushed(\App\Jobs\SendHtmlEmailJob::class, fn ($job) => str_ends_with($job->subject, ' - Permit Approval Date'))->first();
+        $this->assertSame('accounts@example.test', $job->to);
+        $this->assertStringContainsString('30,000.00', $job->body, '50% of the 60,000 contract.');
+
+        // Saved again: never twice.
+        $service->triggerDateMilestones($project, ['permitting_approval_date']);
+        $this->assertSame(1, $this->mailedFor('Permit Approval Date'));
+        $this->assertNotNull(ProjectFinanceMilestoneEvent::where('project_id', $project->id)->where('key', 'm_1')->value('email_sent_at'));
+    }
+
+    public function test_an_email_trigger_that_already_happened_sends_with_the_transaction(): void
+    {
+        $this->emailRecipient();
+        $m1 = $this->zone('m1');
+        $option = $this->financeOption([
+            ['label' => 'Install Payment', 'trigger_type' => 'project_date', 'trigger_field' => 'inspection_approval_date', 'email_trigger' => 'project_date:permitting_approval_date', 'amount_type' => 'fixed', 'amount_value' => 500],
+            ['label' => 'M1 Payment', 'trigger_type' => 'project_created', 'email_trigger' => 'zone_date:'.$m1->id, 'amount_type' => 'fixed', 'amount_value' => 700],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+        $project->forceFill(['permitting_approval_date' => '2026-12-01', 'inspection_approval_date' => '2026-12-04'])->save();
+
+        $service->triggerProjectCreated($project->refresh());
+
+        $this->assertSame(1, $this->mailedFor('Install Payment'), 'The permit date was already in.');
+        $this->assertSame(0, $this->mailedFor('M1 Payment'));
+
+        app(ZoneService::class)->setApprovalDate($project, $m1, '2026-12-06');
+
+        $this->assertSame(1, $this->mailedFor('M1 Payment'), 'A zone date works as an email trigger too.');
+    }
+
+    public function test_the_editor_saves_an_email_trigger_and_refuses_an_unknown_one(): void
+    {
+        $admin = $this->superAdmin();
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['email_trigger' => 'project_date:password'] + $this->row('A', 'project_created', 'fixed', 10),
+        ]))->assertSessionHasErrors('milestones.0.email_trigger');
+
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['email_trigger' => ''] + $this->row('Deal Review', 'project_created', 'fixed', 1000),
+            ['email_trigger' => 'project_date:permitting_approval_date'] + $this->row('Permit', 'project_created', 'percent', 50),
+        ]))->assertSessionHasNoErrors();
+
+        $rows = FinanceOption::where('name', 'Dynamic Financing')->firstOrFail()->milestones()->pluck('email_trigger', 'label');
+        $this->assertNull($rows['Deal Review']);
+        $this->assertSame('project_date:permitting_approval_date', $rows['Permit']);
+
+        $this->actingAs($admin)->get(route('finance.option.types'))
+            ->assertOk()
+            ->assertSee('Email Trigger')
+            ->assertSee('<option value="project_date:hoa_approval_date"', false);
+    }
+
+    public function test_no_email_raises_the_transaction_and_never_mails_it(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Quiet Payment', 'trigger_type' => 'project_created', 'email_trigger' => 'none', 'amount_type' => 'fixed', 'amount_value' => 400],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+
+        $service->triggerProjectCreated($project);
+        $project->forceFill(['permitting_approval_date' => '2026-12-05'])->save();
+        $service->triggerDateMilestones($project->refresh(), array_keys(config('finance_milestones.email_project_dates')));
+
+        $this->assertEquals(400, (float) $this->transaction($project, 'Quiet Payment')?->amount);
+        $this->assertSame(0, $this->mailedFor('Quiet Payment'));
+
+        $this->actingAs($this->superAdmin())->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['email_trigger' => 'none'] + $this->row('Silent', 'project_created', 'fixed', 10),
+        ]))->assertSessionHasNoErrors();
+        $this->assertSame('none', FinanceOptionMilestone::where('label', 'Silent')->value('email_trigger'));
+    }
+
+    /** Expected AR rows the portal shows a finance user, keyed by item id. */
+    private function expectedAr(): \Illuminate\Support\Collection
+    {
+        UserType::firstOrCreate(['name' => 'Admin']);
+        $user = User::factory()->create(['user_type_id' => 1]);
+        $role = Role::firstOrCreate(['name' => 'Finance Lead']);
+        foreach ([\App\Services\TransactionPortalService::PERMISSION_PAGE, \App\Services\TransactionPortalService::PERMISSION_EXPECTED, \App\Services\TransactionPortalService::PERMISSION_OTHER] as $permission) {
+            $role->givePermissionTo(Permission::firstOrCreate(['name' => $permission]));
+        }
+        $user->assignRole($role);
+
+        return collect(app(\App\Services\TransactionPortalService::class)->rows($user, now()->subYear(), now()->addYear()))
+            ->where('b', 'ear')
+            ->keyBy('milestone');
+    }
+
+    public function test_a_milestone_waits_out_of_expected_ar_until_its_email_trigger_and_is_due_on_its_date(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Deal Review', 'trigger_type' => 'project_created', 'amount_type' => 'fixed', 'amount_value' => 1000],
+            ['label' => 'Permit Approval Date', 'trigger_type' => 'project_created', 'email_trigger' => 'project_date:permitting_approval_date', 'amount_type' => 'percent', 'amount_value' => 50],
+            ['label' => 'Quiet', 'trigger_type' => 'project_created', 'email_trigger' => 'none', 'amount_type' => 'fixed', 'amount_value' => 300],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+        $service->triggerProjectCreated($project);
+
+        $permit = $this->transaction($project, 'Permit Approval Date');
+        $this->assertTrue($permit->awaiting_email_trigger);
+        $this->assertSame('Permit Approval Date', $permit->email_trigger_label, 'Kept up front, so the project page can say what it waits for.');
+        $this->assertNull($permit->due_date);
+
+        $ear = $this->expectedAr();
+        $this->assertFalse($ear->has('Permit Approval Date'), 'Raised on Project Create, but not expected yet.');
+        $this->assertTrue($ear->has('Deal Review'));
+        $this->assertTrue($ear->has('Quiet'), 'No email: nothing to wait for.');
+
+        $dealReview = $this->transaction($project, 'Deal Review');
+        $this->assertSame('With the transaction', $dealReview->email_trigger_label);
+        $this->assertSame(now()->toDateString(), \Carbon\Carbon::parse($dealReview->due_date)->toDateString());
+        $this->assertNotNull($dealReview->email_sent_at);
+        $quiet = $this->transaction($project, 'Quiet');
+        $this->assertSame('No email', $quiet->email_trigger_label);
+        $this->assertNull($quiet->email_sent_at);
+
+        // Entered a few days later, back-dated: due on the permit's own date.
+        $project->forceFill(['permitting_approval_date' => '2026-11-28'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['permitting_approval_date']);
+
+        $permit->refresh();
+        $this->assertFalse($permit->awaiting_email_trigger);
+        $this->assertSame('2026-11-28', \Carbon\Carbon::parse($permit->due_date)->toDateString());
+        $this->assertSame('2026-11-28', \Carbon\Carbon::parse($permit->email_trigger_date)->toDateString());
+        $this->assertNotNull($permit->email_sent_at);
+        $this->assertSame('2026-11-28', ProjectFinanceMilestoneEvent::where('account_transaction_id', $permit->id)->value('email_trigger_date'));
+
+        $row = $this->expectedAr()['Permit Approval Date'];
+        $this->assertSame('2026-11-28', $row['expected'], 'Expected Receivable Date = the trigger date.');
+        $this->assertSame('Permit Approval Date', $row['emailTrigger']);
+        $this->assertSame(now()->toDateString(), $row['emailSent']);
+    }
+
+    public function test_a_milestone_paid_before_its_email_trigger_is_recorded_but_not_mailed(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Permit Approval Date', 'trigger_type' => 'project_created', 'email_trigger' => 'project_date:permitting_approval_date', 'amount_type' => 'fixed', 'amount_value' => 500],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+        $service->triggerProjectCreated($project);
+
+        $this->close($project, 'Permit Approval Date', '2026-11-20');
+        $project->forceFill(['permitting_approval_date' => '2026-11-28'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['permitting_approval_date']);
+
+        $permit = $this->transaction($project, 'Permit Approval Date');
+        $this->assertSame(0, $this->mailedFor('Permit Approval Date'), 'Already collected: no "please collect".');
+        $this->assertFalse($permit->awaiting_email_trigger);
+        $this->assertNull($permit->email_sent_at);
+        $this->assertSame('2026-11-28', \Carbon\Carbon::parse($permit->email_trigger_date)->toDateString());
+    }
+
+    private function addInvoice(Project $project, string $type, string $date): \App\Models\ProjectInvoiceDetail
+    {
+        return \App\Models\ProjectInvoiceDetail::create([
+            'project_id' => $project->id,
+            'invoice_type' => $type,
+            'invoice_date' => $date,
+            'amount' => 2500,
+            'file_name' => 'INVOICE_1_'.$type.'.pdf',
+            'original_file_name' => 'INVOICE_1_'.$type.'.pdf',
+            'file_path' => 'invoices/INVOICE_1_'.$type.'.pdf',
+        ]);
+    }
+
+    public function test_a_material_milestone_is_released_by_the_first_material_invoice_on_its_invoice_date(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Material Milestone', 'trigger_type' => 'project_created', 'email_trigger' => 'invoice:material', 'amount_type' => 'fixed', 'amount_value' => 900],
+        ]);
+        $project = $this->project($option);
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+
+        $material = $this->transaction($project, 'Material Milestone');
+        $this->assertTrue($material->awaiting_email_trigger);
+        $this->assertSame('Material Invoice Date', $material->email_trigger_label);
+
+        $this->addInvoice($project, 'labor', '2026-11-15');
+        $this->assertTrue($material->refresh()->awaiting_email_trigger, 'A Labor invoice is not the Material one.');
+
+        $this->addInvoice($project, 'material', '2026-11-20');
+
+        $material->refresh();
+        $this->assertFalse($material->awaiting_email_trigger);
+        $this->assertSame('2026-11-20', \Carbon\Carbon::parse($material->due_date)->toDateString(), 'Due on the invoice date.');
+        $this->assertSame('2026-11-20', \Carbon\Carbon::parse($material->email_trigger_date)->toDateString());
+        $this->assertSame(1, $this->mailedFor('Material Milestone'));
+        $this->assertTrue($this->expectedAr()->has('Material Milestone'));
+
+        $this->addInvoice($project, 'material', '2026-11-25');
+        $this->assertSame(1, $this->mailedFor('Material Milestone'), 'A second material invoice changes nothing.');
+        $this->assertSame('2026-11-20', \Carbon\Carbon::parse($material->refresh()->due_date)->toDateString());
+    }
+
+    public function test_a_material_invoice_already_on_file_releases_the_milestone_when_it_is_raised(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Material Milestone', 'trigger_type' => 'project_date', 'trigger_field' => 'solar_install_date', 'email_trigger' => 'invoice:material', 'amount_type' => 'fixed', 'amount_value' => 900],
+        ]);
+        $project = $this->project($option);
+        $this->addInvoice($project, 'material', '2026-11-18');
+
+        $project->forceFill(['solar_install_date' => '2026-11-30'])->save();
+        app(FinanceMilestoneService::class)->triggerDateMilestones($project->refresh(), ['solar_install_date']);
+
+        $material = $this->transaction($project, 'Material Milestone');
+        $this->assertFalse($material->awaiting_email_trigger);
+        $this->assertSame('2026-11-18', \Carbon\Carbon::parse($material->due_date)->toDateString());
+        $this->assertSame(1, $this->mailedFor('Material Milestone'));
+    }
+
+    public function test_a_payable_commission_lands_in_commission_payable_and_mails_please_pay(): void
+    {
+        $this->emailRecipient();
+        $project = $this->project($this->commissionOption());
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+        $this->close($project, 'Solar Milestone 1', '2026-12-03');
+        $this->close($project, 'Battery Milestone 1', '2026-12-04');
+
+        $commission = $this->transaction($project, 'Commission 1');
+        $this->assertEquals(-1000, (float) $commission->amount);
+        $this->assertSame('com', app(\App\Services\TransactionPortalService::class)->sectionOf($commission), 'Commission Payable, not Expected AR.');
+        $this->assertFalse($this->expectedAr()->has('Commission 1'));
+
+        $job = Queue::pushed(\App\Jobs\SendHtmlEmailJob::class, fn ($job) => str_ends_with($job->subject, ' - Commission 1'))->first();
+        $this->assertNotNull($job);
+        $this->assertStringStartsWith('Finance Milestone Payable:', $job->subject);
+        $this->assertStringContainsString('Please pay $1,000.00 to Milestone Partner', $job->body);
+    }
+
+    public function test_the_editor_saves_a_rows_direction(): void
+    {
+        $this->actingAs($this->superAdmin())->post(route('finance.option.store'), $this->financeOptionPayload([
+            ['direction' => 'out'] + $this->row('Commission 1', 'project_created', 'percent', 50, 'commission', 'sales_partner'),
+            $this->row('Deal Review', 'project_created', 'fixed', 1000),
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            ['Commission 1' => 'out', 'Deal Review' => 'in'],
+            FinanceOptionMilestone::whereIn('label', ['Commission 1', 'Deal Review'])->pluck('direction', 'label')->all()
+        );
+    }
 }

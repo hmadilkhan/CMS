@@ -1332,8 +1332,12 @@ class OperationController extends Controller
             $rules += [
                 "milestones" => ["nullable", "array"],
                 "milestones.*.id" => ["nullable", "integer"],
+                "milestones.*.ref" => ["nullable", "string", "max:64"],
+                "milestones.*.watch" => ["nullable", "string", "max:2000"],
                 "milestones.*.label" => ["required", "string", "max:255"],
                 "milestones.*.trigger" => ["required", Rule::in($milestones->triggerValues())],
+                "milestones.*.email_trigger" => ["nullable", Rule::in($milestones->emailTriggerValues())],
+                "milestones.*.direction" => ["nullable", Rule::in(array_keys(FinanceMilestoneService::DIRECTIONS))],
                 "milestones.*.amount_type" => ["required", Rule::in(array_keys(FinanceMilestoneService::AMOUNT_TYPES))],
                 "milestones.*.amount_value" => ["nullable", "required_unless:milestones.*.amount_type,remaining", "numeric", "min:0"],
                 "milestones.*.amount_base" => ["required", Rule::in(array_keys(config("finance_milestones.amount_bases", [])))],

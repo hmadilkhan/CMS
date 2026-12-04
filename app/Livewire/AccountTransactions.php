@@ -134,12 +134,17 @@ class AccountTransactions extends Component
         return [$total, $date];
     }
 
-    /** A customer payment received raises the sales partner's commission (see CommissionPayableService). */
+    /**
+     * A customer payment received raised the sales partner's commission (see
+     * CommissionPayableService). SWITCHED OFF 2026-12-05: the commission is now
+     * a finance milestone (Commission 1 / 2, a Payable row), so this would pay
+     * it twice. Kept, not deleted - restore the body to bring it back.
+     */
     private function raiseCommission(bool $closedNow): void
     {
-        if ($closedNow && (float) $this->amount > 0 && $project = Project::find($this->project_id)) {
-            app(CommissionPayableService::class)->raiseForPayment($project, $this->settled_date);
-        }
+        // if ($closedNow && (float) $this->amount > 0 && $project = Project::find($this->project_id)) {
+        //     app(CommissionPayableService::class)->raiseForPayment($project, $this->settled_date);
+        // }
     }
 
     public function mount($project_id = null)

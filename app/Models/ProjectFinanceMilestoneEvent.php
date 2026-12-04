@@ -14,6 +14,7 @@ class ProjectFinanceMilestoneEvent extends Model
     protected $casts = [
         'email_recipients' => 'array',
         'triggered_at' => 'datetime',
+        'email_sent_at' => 'datetime',
     ];
 
     public function accountTransaction()

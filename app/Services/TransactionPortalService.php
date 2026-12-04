@@ -121,10 +121,14 @@ class TransactionPortalService
         $rows = [];
 
         if (in_array('ear', $sections, true)) {
+            // A finance milestone raised ahead of its Email Trigger (e.g. on
+            // Project Create, mailed at the Permit Approval Date) is not
+            // expected yet; once it is, it is due on the trigger's date.
             $rows[] = $this->transactions($user)
                 ->where('amount', '>', 0)
                 ->where('status', AccountTransaction::STATUS_OPEN)
-                ->whereDate('transaction_date', '<=', $end)
+                ->where('awaiting_email_trigger', false)
+                ->whereRaw('DATE(COALESCE(due_date, transaction_date)) <= ?', [$end->toDateString()])
                 ->get()
                 ->map(fn ($t) => $this->expectedRow($t));
         }
@@ -251,7 +255,8 @@ class TransactionPortalService
             ->whereNotNull('transaction_date')
             ->where(function ($w) use ($canExpected, $canOther) {
                 if ($canExpected) {
-                    $w->orWhere(fn ($q) => $q->where('amount', '>', 0)->where('status', AccountTransaction::STATUS_OPEN));
+                    $w->orWhere(fn ($q) => $q->where('amount', '>', 0)->where('status', AccountTransaction::STATUS_OPEN)
+                        ->where('awaiting_email_trigger', false));
                 }
                 if ($canOther) {
                     // Actual AR: payments received (part payments on an open row too),
@@ -261,7 +266,7 @@ class TransactionPortalService
                             ->where('status', AccountTransaction::STATUS_CLOSED)
                             ->whereNotNull('settled_date'));
                     }));
-                    $w->orWhere('amount', '<', 0);
+                    $w->orWhere(fn ($q) => $q->where('amount', '<', 0)->where('awaiting_email_trigger', false));
                 }
             })
             ->where(function ($w) use ($like, $payees, $amount, $q) {
@@ -313,7 +318,7 @@ class TransactionPortalService
                 }
 
                 // A part-paid payment is both still expected and (partly) received.
-                $items = $canExpected && $t->status === AccountTransaction::STATUS_OPEN ? [$this->expectedRow($t)] : [];
+                $items = $canExpected && $t->status === AccountTransaction::STATUS_OPEN && ! $t->awaiting_email_trigger ? [$this->expectedRow($t)] : [];
 
                 return $canOther ? array_merge($items, $this->actualRowsOf($t)) : $items;
             })
@@ -528,9 +533,13 @@ class TransactionPortalService
 
         $this->payments->record($transaction, $amount, $date, $final);
 
-        if ((float) $transaction->amount > 0 && $transaction->project) {
-            return $this->commissions->raiseForPayment($transaction->project, $date);
-        }
+        // SWITCHED OFF 2026-12-05: the commission is now a finance milestone
+        // (Commission 1 / 2, a Payable row on the finance option), so the
+        // automatic Commission Payable would pay it twice. Kept, not deleted -
+        // restore these three lines to bring it back.
+        // if ((float) $transaction->amount > 0 && $transaction->project) {
+        //     return $this->commissions->raiseForPayment($transaction->project, $date);
+        // }
 
         return null;
     }
@@ -731,6 +740,8 @@ class TransactionPortalService
                 $q->whereNotIn('payee', self::OWN_SECTION_PAYEES)->orWhereNull('payee');
             }))
             ->where('amount', '<', 0)
+            // A Payable finance milestone waiting for its Email Trigger is not due yet.
+            ->where('awaiting_email_trigger', false)
             ->where(function ($q) use ($keyDate, $end, $period, $mode) {
                 $q->where(function ($q) use ($keyDate, $period) {
                     $q->where('status', AccountTransaction::STATUS_CLOSED)
@@ -794,10 +805,10 @@ class TransactionPortalService
             'id' => 't'.$t->id,
             'b' => 'ear',
             'milestone' => $t->milestone,
-            'expected' => $this->date($t->transaction_date),
+            'expected' => $this->date($t->due_date ?? $t->transaction_date),
             'amount' => $this->payments->balance($t),
             'status' => $t->status,
-        ] + $this->paymentFields($t);
+        ] + $this->emailFields($t) + $this->paymentFields($t);
     }
 
     /**
@@ -818,7 +829,20 @@ class TransactionPortalService
             'details' => $t->transaction_details,
             'status' => AccountTransaction::STATUS_CLOSED,
             'partOpen' => $t->status === AccountTransaction::STATUS_OPEN,
-        ] + $this->paymentFields($t);
+        ] + $this->emailFields($t) + $this->paymentFields($t);
+    }
+
+    /**
+     * A finance milestone's Email Trigger record, for the drawer: what
+     * triggered it, the date it carried, and when the email went.
+     */
+    private function emailFields(AccountTransaction $t): array
+    {
+        return [
+            'emailTrigger' => $t->email_trigger_label,
+            'emailTriggerDate' => $this->date($t->email_trigger_date),
+            'emailSent' => $this->date($t->email_sent_at),
+        ];
     }
 
     /** A payable shows what is left to pay while open, and its full amount once paid. */

@@ -200,6 +200,7 @@ class TransactionPortalTest extends TestCase
 
     public function test_recording_a_payment_moves_it_to_actual_ar_and_raises_the_commission(): void
     {
+        $this->markTestSkipped('The automatic Commission Payable is switched off (2026-12-05): the commission is a finance milestone now. Restore the calls in TransactionPortalService::settleTransaction() and AccountTransactions::raiseCommission(), then remove this skip.');
         $project = $this->project();
         $this->invoice($project, 'labor', 4560);
         $this->invoice($project, 'material', 21973.19);
@@ -231,6 +232,7 @@ class TransactionPortalTest extends TestCase
 
     public function test_commission_waits_for_both_invoices_and_is_never_deducted_twice(): void
     {
+        $this->markTestSkipped('The automatic Commission Payable is switched off (2026-12-05): the commission is a finance milestone now. Restore the calls in TransactionPortalService::settleTransaction() and AccountTransactions::raiseCommission(), then remove this skip.');
         $project = $this->project();
         $service = app(TransactionPortalService::class);
         $this->actingAs($this->finance());
@@ -468,9 +470,11 @@ class TransactionPortalTest extends TestCase
             $this->assertSame('2026-11-03', substr((string) $t->settled_date, 0, 10));
         }
 
-        // Each payment is received the way a single one is: the commission follows.
+        // The automatic Commission Payable is switched off (2026-12-05) - the
+        // commission is a finance milestone now - so receiving raises none.
+        // With it back on this was -4500 (5000 + 2500 - 1000 - 2000).
         $commission = AccountTransaction::where('project_id', $project->id)->where('payee', 'sales_partner')->sum('amount');
-        $this->assertEquals(-4500, (float) $commission); // 5000 + 2500 - 1000 - 2000
+        $this->assertEquals(0, (float) $commission);
 
         // They now show in Actual AR for the week received.
         $aar = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.data', $this->week()))->json('rows'))->where('b', 'aar')->pluck('transactionId');
@@ -678,8 +682,9 @@ class TransactionPortalTest extends TestCase
         $this->assertEquals(5000, $rows['p'.$first->id]['amount']);
         $this->assertTrue($rows['p'.$first->id]['partOpen']);
 
-        // The commission counts the part payment: 5000 - 1000 - 2000.
-        $this->assertEquals(-2000, (float) AccountTransaction::where('project_id', $project->id)->where('payee', 'sales_partner')->sum('amount'));
+        // The automatic Commission Payable is switched off (2026-12-05), so no
+        // commission. With it back on this was -2000 (5000 - 1000 - 2000).
+        $this->assertEquals(0, (float) AccountTransaction::where('project_id', $project->id)->where('payee', 'sales_partner')->sum('amount'));
 
         // The rest arrives later: it adds up and closes the row.
         $this->actingAs($finance)
@@ -691,7 +696,8 @@ class TransactionPortalTest extends TestCase
         $this->assertSame('Closed', $payment->status);
         $this->assertEquals(20000, (float) $payment->settled_amount);
         $this->assertSame('2026-11-05', substr((string) $payment->settled_date, 0, 10));
-        $this->assertEquals(-17000, (float) AccountTransaction::where('project_id', $project->id)->where('payee', 'sales_partner')->sum('amount'));
+        // Automatic Commission Payable switched off (2026-12-05): none. With it on, -17000.
+        $this->assertEquals(0, (float) AccountTransaction::where('project_id', $project->id)->where('payee', 'sales_partner')->sum('amount'));
 
         $rows = $this->rows($finance);
         $this->assertFalse($rows->has('t'.$payment->id));

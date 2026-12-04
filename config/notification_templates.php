@@ -303,4 +303,23 @@ return [
             .'<p>Thank you</p>',
     ],
 
+    'finance_milestone_payable' => [
+        'name' => 'Finance Milestone Payable',
+        'group' => 'Finance',
+        'description' => 'Sent to the accounting recipients when a Payable finance milestone (e.g. Commission 1 / 2 to the Sales Partner) becomes due.',
+        'records' => ['project', 'customer'],
+        'placeholders' => [
+            'project_name' => 'Project name',
+            'milestone_label' => 'Milestone that was triggered',
+            'customer_name' => 'Customer full name',
+            'payee_name' => 'Who is paid, e.g. the sales partner',
+            'amount' => 'Amount to pay, formatted, e.g. 1,250.00',
+            'project_url' => 'Link to the project page',
+        ],
+        'subject' => 'Finance Milestone Payable: {project_name} - {milestone_label}',
+        'body' => '<p>Dear Accounting Team,</p>'
+            .'<p>Please pay ${amount} to {payee_name} for <a href="{project_url}">{customer_name}</a> ({milestone_label}).</p>'
+            .'<p>Thank you</p>',
+    ],
+
 ];

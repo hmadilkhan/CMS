@@ -175,6 +175,7 @@
                         <th>Deduction Amount</th>
                         <th>Remitted Amount</th>
                         <th>Date</th>
+                        <th>Email Trigger</th>
                         <th>Details</th>
                         <th>Status</th>
                         @can('Account Transactions Edit')
@@ -192,6 +193,25 @@
                             <td>${{ number_format($transaction->deduction_amount, 2) }}</td>
                             <td>${{ number_format($transaction->remitted_amount , 2) }}</td>
                             <td>{{ date('d M Y',strtotime($transaction->transaction_date)) }}</td>
+                            {{-- Finance milestones only: what makes it expected and when its email went. --}}
+                            <td>
+                                @if ($transaction->awaiting_email_trigger)
+                                    <span class="badge bg-warning text-dark">Waiting</span>
+                                    <small class="d-block text-muted mt-1">for {{ $transaction->email_trigger_label }}</small>
+                                @elseif ($transaction->email_trigger_label)
+                                    {{ $transaction->email_trigger_label }}
+                                    @if ($transaction->email_trigger_date)
+                                        <small class="d-block text-muted">{{ date('d M Y', strtotime($transaction->email_trigger_date)) }}</small>
+                                    @endif
+                                    @if ($transaction->email_sent_at)
+                                        <small class="d-block text-muted">Email sent {{ $transaction->email_sent_at->format('d M Y') }}</small>
+                                    @endif
+                                @elseif ($transaction->email_sent_at)
+                                    <small class="text-muted">Email sent {{ $transaction->email_sent_at->format('d M Y') }}</small>
+                                @else
+                                    <span class="text-muted">-</span>
+                                @endif
+                            </td>
                             <td>{{ $transaction->transaction_details }}</td>
                             <td>
                                 <span
@@ -233,7 +253,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="@can('Account Transactions Edit') 10 @else 9 @endcan" class="text-center">No transactions found.</td>
+                            <td colspan="@can('Account Transactions Edit') 11 @else 10 @endcan" class="text-center">No transactions found.</td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -243,7 +263,7 @@
                         <th>${{ number_format($totalAmount, 2) }}</th>
                         <th>${{ number_format($totalDeductionAmount, 2) }}</th>
                         <th>${{ number_format($totalRemittedAmount, 2) }}</th>
-                        <th colspan="@can('Account Transactions Edit') 4 @else 3 @endcan"></th>
+                        <th colspan="@can('Account Transactions Edit') 5 @else 4 @endcan"></th>
                     </tr>
                 </tfoot>
             </table>

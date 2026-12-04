@@ -109,7 +109,7 @@
 
     .ms-table {
         width: 100%;
-        min-width: 1180px;
+        min-width: 1550px;
         border-collapse: separate;
         border-spacing: 0;
         font-size: 0.82rem;
@@ -245,6 +245,45 @@
         color: #b91c1c;
         font-size: 0.72rem;
         line-height: 1.25;
+    }
+
+    /* "When milestones close": the rows a milestone waits for. */
+    .ms-watch {
+        margin-top: 0.4rem;
+        padding: 0.4rem 0.5rem;
+        border: 1px dashed var(--ms-field-line);
+        border-radius: 4px;
+        background: var(--ms-tint);
+    }
+
+    .ms-watch-title {
+        display: block;
+        margin-bottom: 0.25rem;
+        font-size: 0.72rem;
+        color: var(--ms-muted);
+    }
+
+    .ms-watch-list {
+        max-height: 140px;
+        overflow-y: auto;
+    }
+
+    .ms-card .ms-watch-item {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin: 0;
+        padding: 0.1rem 0;
+        font-size: 0.8rem;
+        font-weight: 400;
+        color: #1f2937;
+        cursor: pointer;
+    }
+
+    .ms-card .ms-watch-item input {
+        width: auto;
+        height: auto;
+        margin: 0;
     }
 
     /* Status switch. `.ms-card` out-ranks `.operation-form label`. */

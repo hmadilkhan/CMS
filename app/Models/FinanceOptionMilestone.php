@@ -8,7 +8,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * One payment a finance option raises: what fires it (`trigger_type` plus
- * `trigger_field` or `trigger_zone_id`), how much (`amount_type`/`amount_value`
+ * `trigger_field`, `trigger_zone_id` or, for `milestone_closed`, the keys of
+ * the rows it waits on in `trigger_milestone_keys`), how much (`amount_type`/`amount_value`
  * of `amount_base`) and for whom (`payee`). Edited from Operations -> Finance
  * Options; FinanceMilestoneService fires it.
  *
@@ -23,6 +24,7 @@ class FinanceOptionMilestone extends Model
 
     protected $casts = [
         'is_active' => 'boolean',
+        'trigger_milestone_keys' => 'array',
     ];
 
     public function financeOption()

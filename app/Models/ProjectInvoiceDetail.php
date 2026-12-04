@@ -44,6 +44,21 @@ class ProjectInvoiceDetail extends Model
         'status' => self::STATUS_OPEN,
     ];
 
+    /**
+     * A new invoice on a project may release finance milestones whose Email
+     * Trigger is that invoice type ("Material Invoice Date"). Hooked here so
+     * both ways of adding one count - the project's Invoices tab and the
+     * Transaction Portal. Failures are logged, never thrown at the save.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (self $invoice) {
+            if ($invoice->project_id) {
+                app(\App\Services\FinanceMilestoneService::class)->triggerInvoice($invoice);
+            }
+        });
+    }
+
     protected $casts = [
         'invoice_date' => 'date',
         'amount' => 'decimal:2',

@@ -231,10 +231,12 @@
                                             <th class="ms-col-num">#</th>
                                             <th class="ms-col-label">Milestone</th>
                                             <th class="ms-col-trigger">Trigger</th>
+                                            <th class="ms-col-trigger">Email Trigger</th>
                                             <th class="ms-col-type">Amount Type</th>
                                             <th class="ms-col-amount">Amount</th>
                                             <th class="ms-col-base">Of (Base)</th>
                                             <th class="ms-col-payee">Payee</th>
+                                            <th class="ms-col-type">Direction</th>
                                             <th class="ms-col-status">Status</th>
                                             <th class="ms-col-action"><span class="visually-hidden">Actions</span></th>
                                         </tr>
@@ -633,20 +635,89 @@
             }
         }
 
+        {{-- A row other rows can point at needs a ref: a saved row has its key,
+             a new one gets a temporary ref the save turns into its key. --}}
+        function ensureMilestoneRef(row) {
+            var input = row.find(".milestone-ref");
+
+            if (!input.val()) {
+                input.val("new_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+            }
+        }
+
+        {{-- "When milestones close" rows list every OTHER row as a checkbox. A
+             ref whose row was removed drops out of the hidden list. --}}
+        function renderMilestoneWatches() {
+            var rows = $("#milestone_rows .milestone-row");
+
+            rows.each(function() {
+                var row = $(this);
+                var box = row.find(".ms-watch");
+                var watching = row.find(".milestone-trigger").val() === "milestone_closed";
+
+                box.toggle(watching);
+                if (!watching) {
+                    return;
+                }
+
+                var ownRef = row.find(".milestone-ref").val();
+                var hidden = row.find(".milestone-watch");
+                var selected = (hidden.val() || "").split(",").filter(Boolean);
+                var list = box.find(".ms-watch-list").empty();
+                var kept = [];
+
+                rows.each(function(index) {
+                    var other = $(this);
+                    var ref = other.find(".milestone-ref").val();
+
+                    if (ref === ownRef) {
+                        return;
+                    }
+
+                    var checked = selected.indexOf(ref) !== -1;
+                    if (checked) {
+                        kept.push(ref);
+                    }
+
+                    var name = $.trim(other.find("[data-field=label]").val()) || ("Milestone " + (index + 1));
+
+                    $("<label>", { "class": "ms-watch-item" })
+                        .append($("<input>", { type: "checkbox", "class": "milestone-watch-option", value: ref }).prop("checked", checked))
+                        .append($("<span>").text((index + 1) + ". " + name))
+                        .appendTo(list);
+                });
+
+                hidden.val(kept.join(","));
+            });
+        }
+
         $("#milestone_add").on("click", function() {
             var html = $("#milestone_row_template").html().replace(/__INDEX__/g, $("#milestone_rows .milestone-row").length);
             var row = $($.parseHTML($.trim(html))).filter("tr");
 
             $("#milestone_rows").append(row);
+            ensureMilestoneRef(row);
             syncMilestoneAmount(row);
             syncMilestoneStatus(row);
             renumberMilestones();
+            renderMilestoneWatches();
             row.find("[data-field=label]").trigger("focus");
         });
 
         $("#milestone_rows").on("click", ".milestone-remove", function() {
             $(this).closest(".milestone-row").remove();
             renumberMilestones();
+            renderMilestoneWatches();
+        });
+
+        $("#milestone_rows").on("change", ".milestone-trigger", renderMilestoneWatches);
+        $("#milestone_rows").on("change", "[data-field=label]", renderMilestoneWatches);
+
+        $("#milestone_rows").on("change", ".milestone-watch-option", function() {
+            var row = $(this).closest(".milestone-row");
+            var refs = row.find(".milestone-watch-option:checked").map(function() { return this.value; }).get();
+
+            row.find(".milestone-watch").val(refs.join(","));
         });
 
         $("#milestone_rows").on("change", ".milestone-amount-type", function() {
@@ -662,10 +733,12 @@
         $("#milestone_rows").on("input change", ".milestone-amount-value, .milestone-amount-base", renderMilestoneTotals);
 
         $("#milestone_rows .milestone-row").each(function() {
+            ensureMilestoneRef($(this));
             syncMilestoneAmount($(this));
             syncMilestoneStatus($(this));
         });
         renumberMilestones();
+        renderMilestoneWatches();
 
         {{-- "+ Add new payee…" opens the dialog; the select keeps its previous
              payee until the new one is saved, and goes back to it on cancel. --}}

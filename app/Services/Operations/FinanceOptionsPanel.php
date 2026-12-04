@@ -28,6 +28,7 @@ class FinanceOptionsPanel implements OperationsPanel
             // The schedule editor: a failed save reopens with what was posted.
             'milestoneRows' => array_values((array) (old('milestones') ?? $milestones->editorRows($finance))),
             'milestoneTriggers' => $milestones->triggerOptions(),
+            'milestoneEmailTriggers' => $milestones->emailTriggerOptions(),
             'milestoneAmountTypes' => FinanceMilestoneService::AMOUNT_TYPES,
             'milestoneBases' => config('finance_milestones.amount_bases', []),
         ];

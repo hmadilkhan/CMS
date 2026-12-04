@@ -30,6 +30,20 @@ class AccountTransaction extends Model
         'status',
         'settled_amount',
         'settled_date',
+        'awaiting_email_trigger',
+        'email_sent_at',
+        'email_trigger_label',
+        'email_trigger_date',
+    ];
+
+    /**
+     * A finance milestone row waiting for its Email Trigger is held out of
+     * Expected AR (`awaiting_email_trigger`); once it happens, the email time,
+     * what triggered it and the trigger's date (its due date) are kept here.
+     */
+    protected $casts = [
+        'awaiting_email_trigger' => 'boolean',
+        'email_sent_at' => 'datetime',
     ];
 
     /**
@@ -52,6 +66,25 @@ class AccountTransaction extends Model
     private const PAYEE_OPTIONS_BINDING = 'account_transactions.payee_options';
 
     private const INACTIVE_PAYEES_BINDING = 'account_transactions.inactive_payees';
+
+    /**
+     * Closing a transaction may fire the finance milestones waiting on it
+     * ("When milestones close", e.g. Commission 1 after Solar + Battery
+     * Milestone 1). Hooked here so every way of closing one counts - a portal
+     * payment, the Account Transactions form - and failures are logged, never
+     * thrown back at the save.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (self $transaction) {
+            $closedNow = $transaction->status === self::STATUS_CLOSED
+                && ($transaction->wasRecentlyCreated || $transaction->wasChanged('status'));
+
+            if ($closedNow && $transaction->project_id) {
+                app(\App\Services\FinanceMilestoneService::class)->triggerMilestoneClosed($transaction);
+            }
+        });
+    }
 
     /**
      * Every payee as key => label, built-ins first, switched-off ones included -

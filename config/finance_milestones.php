@@ -25,6 +25,32 @@ return [
     ],
 
     /*
+     * The `projects` date columns a milestone's EMAIL may wait for (the
+     * "Email Trigger" column): every date the project's department fields
+     * collect. The transaction is raised by the row's own trigger; its
+     * accounting email goes once the chosen date is entered. Read only, like
+     * project_dates - a column here must be one a project form saves.
+     */
+    'email_project_dates' => [
+        'ntp_approval_date' => 'NTP Approval Date',
+        'meter_spot_request_date' => 'Meter Spot Request Date',
+        'permitting_submittion_date' => 'Permit Submission Date',
+        'permitting_approval_date' => 'Permit Approval Date',
+        'hoa_approval_request_date' => 'HOA Approval Request Date',
+        'hoa_approval_date' => 'HOA Approval Date',
+        'solar_install_date' => 'Solar Install Date',
+        'battery_install_date' => 'Battery Install Date',
+        'mpu_install_date' => 'MPU Install Date',
+        'rough_inspection_date' => 'Rough Inspection Date',
+        'final_inspection_date' => 'Final Inspection Date',
+        'fire_inspection_date' => 'Fire Inspection Date',
+        'inspection_approval_date' => 'Inspection Approval Date',
+        'pto_submission_date' => 'PTO Submission Date',
+        'pto_approval_date' => 'PTO Approval Date',
+        'coc_packet_mailed_out_date' => 'COC Packet Mailed Out Date',
+    ],
+
+    /*
      * The `customer_finances` figures a percent / remaining milestone is a share
      * of. "Remaining" is the base minus what earlier milestones on the SAME base
      * already raised, so a TPO credit payment never eats into the customer's.
@@ -33,6 +59,10 @@ return [
      * Solar / Battery credits count only on a customer saved with the split,
      * and the single Third Party Credit only on one saved before it. A finance
      * option can carry rows on all three; each project raises only its own.
+     *
+     * Commission is the sales partner's commission entered on the customer
+     * (customer_finances.commission) - usually paid from "When milestones
+     * close" rows, e.g. once the TPO credit milestones are in.
      */
     'amount_bases' => [
         'contract_amount' => 'Contract Amount',
@@ -40,5 +70,6 @@ return [
         'solar_tpo_credit' => 'Solar TPO Credit',
         'battery_tpo_credit' => 'Battery TPO Credit',
         'single_third_party_credit' => 'Third Party Credit (pre-split customers)',
+        'commission' => 'Commission',
     ],
 ];

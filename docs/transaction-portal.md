@@ -8,7 +8,7 @@ prototype; keep the screen as it is.
 
 | Key | Section | Rows | Placed in the week by |
 |-----|---------|------|-----------------------|
-| `ear` | Expected Accounts Receivable | `account_transactions`, `status = Open`, `amount > 0` | `transaction_date` |
+| `ear` | Expected Accounts Receivable | `account_transactions`, `status = Open`, `amount > 0`, `awaiting_email_trigger = 0` | `due_date` (falls back to `transaction_date`) |
 | `aar` | Actual Accounts Receivable | one item per payment received on them (`transaction_payments`), part payments too; a row closed before payments were recorded one by one shows its one settlement | `paid_on` (`settled_date` for the old rows) |
 | `com` | Commission Payable | `payee = sales_partner`, `amount < 0` | `due_date` (falls back to `transaction_date`) |
 | `lab` | Labor Payable | `payee = sub_contractor`, `amount < 0` | `transaction_date` (the Inspection Approval Date) |
@@ -375,3 +375,31 @@ also require) opens `/transaction-portal/import`. Files:
    file name and row number.
 
 Covered by `tests/Feature/TransactionPortalImportTest.php`.
+
+## Finance milestones wait for their Email Trigger (2026-12-05)
+
+A finance milestone transaction is raised by its row's Trigger (often Project
+Create) but is not expected until the row's **Email Trigger** happens (e.g. the
+Permit Approval Date is entered): until then `awaiting_email_trigger = 1` keeps
+it out of Expected AR and out of search. When the trigger happens
+(`FinanceMilestoneService::releaseMilestone`) the row is released, its
+`due_date` becomes the trigger's own date (a back-dated permit date makes it
+overdue at once), and it keeps `email_trigger_label`, `email_trigger_date` and
+`email_sent_at` - shown in the drawer (Email Trigger / Email Sent) and in the
+project page's Account Transactions table. "With the transaction" is due on the
+transaction date; "No email" is never held and has no email record. A row paid
+before its trigger is released without an email.
+
+## Automatic Commission Payable switched off (2026-12-05)
+
+Receiving a customer payment no longer raises the sales partner's commission:
+the commission is now a Payable finance milestone (Commission 1 / 2 on the
+finance option, a negative row in Commission Payable). `CommissionPayableService`
+is kept; its two calls are commented out in
+`TransactionPortalService::settleTransaction()` and
+`AccountTransactions::raiseCommission()`. To bring it back, restore those lines
+and remove the `markTestSkipped` from the two commission tests in
+`TransactionPortalTest` (and the "switched off" assertions beside them).
+Finance milestone rows waiting for their Email Trigger are held out of the
+payable lanes too.
+

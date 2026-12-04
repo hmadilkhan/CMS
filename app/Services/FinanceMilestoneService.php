@@ -10,8 +10,10 @@ use App\Models\FinanceOption;
 use App\Models\FinanceOptionMilestone;
 use App\Models\Project;
 use App\Models\ProjectFinanceMilestoneEvent;
+use App\Models\ProjectInvoiceDetail;
 use App\Models\ProjectZoneDate;
 use App\Models\Zone;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -34,6 +36,23 @@ class FinanceMilestoneService
     public const TRIGGER_PROJECT_DATE = 'project_date';
     public const TRIGGER_ZONE_DATE = 'zone_date';
     public const TRIGGER_ZONE_ENTERED = 'zone_entered';
+    public const TRIGGER_MILESTONE_CLOSED = 'milestone_closed';
+
+    /** Email Trigger only: the project's first invoice of a type (`invoice:material`). */
+    public const TRIGGER_INVOICE = 'invoice';
+
+    /** Email Trigger "No email": the transaction is raised, no email ever goes. */
+    public const EMAIL_NONE = 'none';
+
+    /**
+     * Which way the money goes: a Receivable raises a positive transaction
+     * (Expected AR), a Payable a negative one (the payee's payable lane, e.g.
+     * Commission Payable for the Sales Partner).
+     */
+    public const DIRECTIONS = [
+        'in' => 'Receivable',
+        'out' => 'Payable',
+    ];
 
     public const AMOUNT_TYPES = [
         'fixed' => 'Fixed Amount',
@@ -63,6 +82,11 @@ class FinanceMilestoneService
      * history - is kept); one without becomes a new row; a row no longer posted
      * is soft deleted, which leaves the transactions it raised alone.
      *
+     * A "When milestones close" row names the rows it waits on by their `ref`
+     * (a saved row's key, or a temporary one the editor gave a new row), so it
+     * can wait on a row created in the same save. Refs become keys once every
+     * row has one.
+     *
      * @param  array<int, array<string, mixed>>  $rows  already validated
      */
     public function syncMilestones(FinanceOption $financeOption, array $rows): void
@@ -70,6 +94,8 @@ class FinanceMilestoneService
         DB::transaction(function () use ($financeOption, $rows) {
             $existing = $financeOption->milestones()->get()->keyBy('id');
             $kept = [];
+            $keyOfRef = [];
+            $watching = [];
 
             foreach (array_values($rows) as $index => $row) {
                 $attributes = array_merge($this->parseTrigger((string) $row['trigger']) ?? [], [
@@ -78,6 +104,8 @@ class FinanceMilestoneService
                     'amount_value' => $row['amount_type'] === 'remaining' ? null : (float) $row['amount_value'],
                     'amount_base' => $row['amount_base'],
                     'payee' => $row['payee'],
+                    'direction' => ($row['direction'] ?? 'in') === 'out' ? 'out' : 'in',
+                    'email_trigger' => ($row['email_trigger'] ?? '') !== '' ? (string) $row['email_trigger'] : null,
                     'sort_order' => $index + 1,
                     'is_active' => (bool) ($row['is_active'] ?? true),
                 ]);
@@ -86,18 +114,45 @@ class FinanceMilestoneService
 
                 if ($milestone) {
                     $milestone->update($attributes);
-                    $kept[] = $milestone->id;
-
-                    continue;
+                } else {
+                    $milestone = $financeOption->milestones()->create($attributes + [
+                        'key' => $this->newKey($financeOption, $attributes['label']),
+                    ]);
                 }
 
-                $kept[] = $financeOption->milestones()->create($attributes + [
-                    'key' => $this->newKey($financeOption, $attributes['label']),
-                ])->id;
+                $kept[] = $milestone->id;
+
+                if (($ref = trim((string) ($row['ref'] ?? ''))) !== '') {
+                    $keyOfRef[$ref] = $milestone->key;
+                }
+
+                $watching[] = [$milestone, $this->watchRefs($row)];
+            }
+
+            foreach ($watching as [$milestone, $refs]) {
+                $keys = $milestone->trigger_type === self::TRIGGER_MILESTONE_CLOSED
+                    ? array_values(array_unique(array_filter(array_map(fn ($ref) => $keyOfRef[$ref] ?? null, $refs))))
+                    : null;
+
+                $milestone->update(['trigger_milestone_keys' => $keys ?: null]);
             }
 
             $existing->except($kept)->each->delete();
         });
+    }
+
+    /**
+     * The refs a posted row waits on. The editor posts them comma separated;
+     * an array is accepted too.
+     *
+     * @return array<int, string>
+     */
+    private function watchRefs(array $row): array
+    {
+        $watch = $row['watch'] ?? [];
+        $watch = is_array($watch) ? $watch : explode(',', (string) $watch);
+
+        return array_values(array_filter(array_map(fn ($ref) => trim((string) $ref), $watch), fn ($ref) => $ref !== ''));
     }
 
     /**
@@ -141,7 +196,89 @@ class FinanceMilestoneService
             }
         }
 
+        return $errors + $this->watchErrors($rows);
+    }
+
+    /**
+     * "When milestones close" rows: each must wait on at least one OTHER row of
+     * this schedule, and no chain of them may lead back to itself - a row
+     * waiting on itself, however indirectly, could never fire.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<string, string>
+     */
+    private function watchErrors(array $rows): array
+    {
+        $errors = [];
+        $refs = [];
+        $graph = [];
+
+        foreach ($rows as $index => $row) {
+            if (($ref = trim((string) ($row['ref'] ?? ''))) !== '') {
+                $refs[$ref] = $index;
+            }
+        }
+
+        foreach ($rows as $index => $row) {
+            if (($row['trigger'] ?? null) !== self::TRIGGER_MILESTONE_CLOSED) {
+                continue;
+            }
+
+            $ref = trim((string) ($row['ref'] ?? ''));
+            $watch = $this->watchRefs($row);
+
+            if ($watch === []) {
+                $errors["milestones.{$index}.watch"] = 'Pick the milestones this one waits for.';
+
+                continue;
+            }
+
+            foreach ($watch as $watched) {
+                if (! array_key_exists($watched, $refs)) {
+                    $errors["milestones.{$index}.watch"] = 'A milestone it waits for is no longer in this schedule.';
+                } elseif ($watched === $ref) {
+                    $errors["milestones.{$index}.watch"] = 'A milestone cannot wait for itself.';
+                }
+            }
+
+            if ($ref !== '') {
+                $graph[$ref] = $watch;
+            }
+        }
+
+        foreach (array_keys($graph) as $start) {
+            $index = $refs[$start];
+
+            if (! isset($errors["milestones.{$index}.watch"]) && $this->waitsOnItself($start, $graph)) {
+                $errors["milestones.{$index}.watch"] = 'These milestones wait for each other in a circle, so none of them could ever fire.';
+            }
+        }
+
         return $errors;
+    }
+
+    /** @param  array<string, array<int, string>>  $graph */
+    private function waitsOnItself(string $start, array $graph): bool
+    {
+        $seen = [];
+        $stack = $graph[$start] ?? [];
+
+        while ($stack !== []) {
+            $ref = array_pop($stack);
+
+            if ($ref === $start) {
+                return true;
+            }
+
+            if (isset($seen[$ref])) {
+                continue;
+            }
+
+            $seen[$ref] = true;
+            array_push($stack, ...($graph[$ref] ?? []));
+        }
+
+        return false;
     }
 
     /**
@@ -166,6 +303,7 @@ class FinanceMilestoneService
             'Zone Moves' => $zones->reject(fn (Zone $zone) => $zone->isArchive())
                 ->mapWithKeys(fn (Zone $zone) => [self::TRIGGER_ZONE_ENTERED.':'.$zone->id => 'Moved into '.$zone->name])
                 ->all(),
+            'Other Milestones' => [self::TRIGGER_MILESTONE_CLOSED => 'When milestones close'],
         ]);
     }
 
@@ -173,6 +311,44 @@ class FinanceMilestoneService
     public function triggerValues(): array
     {
         return collect($this->triggerOptions())->flatMap(fn ($group) => array_keys($group))->values()->all();
+    }
+
+    /**
+     * What a milestone's accounting EMAIL may wait for (the "Email Trigger"
+     * column), grouped like triggerOptions(). The empty value - "With the
+     * transaction" - sends it the moment the transaction is raised; "No
+     * email" never sends one.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public function emailTriggerOptions(): array
+    {
+        $zones = Zone::ordered()->get();
+
+        return array_filter([
+            'General' => ['' => 'With the transaction', self::EMAIL_NONE => 'No email'],
+            'Project Dates' => collect(config('finance_milestones.email_project_dates', []))
+                ->mapWithKeys(fn ($label, $column) => [self::TRIGGER_PROJECT_DATE.':'.$column => $label])
+                ->all(),
+            'Zone Dates' => $zones->filter(fn (Zone $zone) => $zone->collectsApprovalDate())
+                ->mapWithKeys(fn (Zone $zone) => [self::TRIGGER_ZONE_DATE.':'.$zone->id => $zone->approvalDateLabel()])
+                ->all(),
+            'Zone Moves' => $zones->reject(fn (Zone $zone) => $zone->isArchive())
+                ->mapWithKeys(fn (Zone $zone) => [self::TRIGGER_ZONE_ENTERED.':'.$zone->id => 'Moved into '.$zone->name])
+                ->all(),
+            'Invoices' => collect(ProjectInvoiceDetail::REQUIRED_TYPES)
+                ->mapWithKeys(fn ($label, $type) => [self::TRIGGER_INVOICE.':'.$type => $label.' Invoice Date'])
+                ->all(),
+        ]);
+    }
+
+    /** @return array<int, string> the non-empty email trigger values */
+    public function emailTriggerValues(): array
+    {
+        return collect($this->emailTriggerOptions())->flatMap(fn ($group) => array_keys($group))
+            ->map(fn ($value) => (string) $value)
+            ->filter(fn ($value) => $value !== '')
+            ->values()->all();
     }
 
     /**
@@ -209,17 +385,25 @@ class FinanceMilestoneService
         $trigger = match ($milestone['trigger_type'] ?? null) {
             self::TRIGGER_PROJECT_DATE => self::TRIGGER_PROJECT_DATE.':'.$milestone['trigger_field'],
             self::TRIGGER_ZONE_DATE, self::TRIGGER_ZONE_ENTERED => $milestone['trigger_type'].':'.$milestone['trigger_zone_id'],
+            self::TRIGGER_MILESTONE_CLOSED => self::TRIGGER_MILESTONE_CLOSED,
             default => self::TRIGGER_PROJECT_CREATED,
         };
 
+        $watch = $milestone['trigger_milestone_keys'] ?? [];
+        $watch = is_string($watch) ? (array) json_decode($watch, true) : (array) $watch;
+
         return [
             'id' => $milestone['id'] ?? null,
+            'ref' => $milestone['key'] ?? '',
+            'watch' => implode(',', $watch),
             'label' => $milestone['label'] ?? '',
             'trigger' => $trigger,
             'amount_type' => $milestone['amount_type'] ?? 'percent',
             'amount_value' => $milestone['amount_value'] ?? null,
             'amount_base' => $milestone['amount_base'] ?? 'contract_amount',
             'payee' => $milestone['payee'] ?? 'customer',
+            'direction' => ($milestone['direction'] ?? 'in') === 'out' ? 'out' : 'in',
+            'email_trigger' => (string) ($milestone['email_trigger'] ?? ''),
             'is_active' => (bool) ($milestone['is_active'] ?? true),
         ];
     }
@@ -255,10 +439,16 @@ class FinanceMilestoneService
      */
     public function triggerDateMilestones(Project $project, array $fields): void
     {
-        $fields = array_values(array_intersect($fields, array_keys(config('finance_milestones.project_dates', []))));
+        $milestoneFields = array_values(array_intersect($fields, array_keys(config('finance_milestones.project_dates', []))));
 
-        if ($fields !== []) {
-            $this->fireMatching($project, self::TRIGGER_PROJECT_DATE, $fields);
+        if ($milestoneFields !== []) {
+            $this->fireMatching($project, self::TRIGGER_PROJECT_DATE, $milestoneFields);
+        }
+
+        $emailFields = array_values(array_intersect($fields, array_keys(config('finance_milestones.email_project_dates', []))));
+
+        if ($emailFields !== []) {
+            $this->sendWaitingEmails($project, array_map(fn ($field) => self::TRIGGER_PROJECT_DATE.':'.$field, $emailFields));
         }
     }
 
@@ -266,12 +456,261 @@ class FinanceMilestoneService
     public function triggerZoneDate(Project $project, Zone $zone): void
     {
         $this->fireMatching($project, self::TRIGGER_ZONE_DATE, [], $zone->id);
+        $this->sendWaitingEmails($project, [self::TRIGGER_ZONE_DATE.':'.$zone->id]);
+    }
+
+    /** An invoice was just added to a project (Invoices tab or Transaction Portal). */
+    public function triggerInvoice(ProjectInvoiceDetail $invoice): void
+    {
+        $project = $invoice->project_id ? Project::find($invoice->project_id) : null;
+
+        if ($project) {
+            $this->sendWaitingEmails($project, [self::TRIGGER_INVOICE.':'.$invoice->invoice_type]);
+        }
     }
 
     /** The project just entered a zone, by hand or automatically. */
     public function triggerZoneEntered(Project $project, Zone $zone): void
     {
         $this->fireMatching($project, self::TRIGGER_ZONE_ENTERED, [], $zone->id);
+        $this->sendWaitingEmails($project, [self::TRIGGER_ZONE_ENTERED.':'.$zone->id]);
+    }
+
+    /**
+     * The emails of this project's raised milestones that were waiting for one
+     * of `$emailTriggers` (e.g. `project_date:permitting_approval_date`) and
+     * whose trigger has now really happened (the date is filled in).
+     *
+     * @param  array<int, string>  $emailTriggers
+     */
+    private function sendWaitingEmails(Project $project, array $emailTriggers): void
+    {
+        try {
+            $events = ProjectFinanceMilestoneEvent::where('project_id', $project->id)
+                ->whereNull('email_sent_at')
+                // A row removed since still has its transaction to collect.
+                ->whereHas('milestone', fn ($query) => $query->withTrashed()->whereIn('email_trigger', $emailTriggers))
+                ->with(['milestone' => fn ($query) => $query->withTrashed()])
+                ->get();
+
+            foreach ($events as $event) {
+                $emailTrigger = (string) $event->milestone->email_trigger;
+                $triggerDate = $this->emailTriggerDate($project, $emailTrigger, now()->toDateString());
+
+                if ($triggerDate !== null) {
+                    $this->releaseMilestone($project, $event, $emailTrigger, $triggerDate);
+                }
+            }
+        } catch (\Throwable $throwable) {
+            Log::error('Finance milestone email failed', [
+                'project_id' => $project->id ?? null,
+                'email_triggers' => $emailTriggers,
+                'error' => $throwable->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * The date an Email Trigger happened on, or null while it has not (the
+     * date is still empty, the zone not reached) - and always for "No email".
+     * "With the transaction" happens with the transaction, on `$transactionDate`.
+     */
+    private function emailTriggerDate(Project $project, string $emailTrigger, string $transactionDate): ?string
+    {
+        if ($emailTrigger === '') {
+            return $transactionDate;
+        }
+
+        [$type, $target] = array_pad(explode(':', $emailTrigger, 2), 2, null);
+
+        $date = match ($type) {
+            self::TRIGGER_PROJECT_DATE => array_key_exists((string) $target, config('finance_milestones.email_project_dates', []))
+                ? Project::whereKey($project->id)->value($target)
+                : null,
+            self::TRIGGER_ZONE_DATE => ProjectZoneDate::where('project_id', $project->id)
+                ->where('zone_id', (int) $target)
+                ->whereNotNull('approval_date')
+                ->value('approval_date'),
+            // The project's FIRST invoice of the type: a second one never moves it.
+            self::TRIGGER_INVOICE => ProjectInvoiceDetail::where('project_id', $project->id)
+                ->where('invoice_type', (string) $target)
+                ->min('invoice_date'),
+            self::TRIGGER_ZONE_ENTERED => DB::table('project_zone_movements')
+                ->where('project_id', $project->id)
+                ->where('to_zone_id', (int) $target)
+                ->max('created_at')
+                ?? ((int) Project::whereKey($project->id)->value('zone_id') === (int) $target
+                    ? (Project::whereKey($project->id)->value('zone_entered_at') ?? now())
+                    : null),
+            default => null,
+        };
+
+        if (empty($date)) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($date)->toDateString();
+        } catch (\Throwable) {
+            // A date column holding text that is not a date: it is filled in,
+            // so the trigger happened - today.
+            return now()->toDateString();
+        }
+    }
+
+    /** The Email Trigger as the editor names it ("Permit Approval Date", "With the transaction"). */
+    private function emailTriggerLabel(string $emailTrigger): string
+    {
+        return (string) (collect($this->emailTriggerOptions())->collapse()->get($emailTrigger) ?? $emailTrigger);
+    }
+
+    /**
+     * A raised milestone's Email Trigger happened: once only, it becomes
+     * expected (back in Expected AR), due on the trigger's date, and the
+     * accounting recipients are mailed. The transaction keeps the record the
+     * client may ask for - when the email went, what triggered it, its date.
+     *
+     * A transaction already closed by then is not mailed ("please collect"
+     * would be wrong); its trigger is still recorded.
+     */
+    private function releaseMilestone(Project $project, ProjectFinanceMilestoneEvent $event, string $emailTrigger, string $triggerDate): void
+    {
+        $claimed = ProjectFinanceMilestoneEvent::whereKey($event->id)->whereNull('email_sent_at')
+            ->update(['email_sent_at' => now(), 'email_trigger_date' => $triggerDate]);
+
+        if ($claimed === 0) {
+            return;
+        }
+
+        $transaction = $event->account_transaction_id ? AccountTransaction::find($event->account_transaction_id) : null;
+        $mail = $transaction === null || $transaction->status === AccountTransaction::STATUS_OPEN;
+
+        $transaction?->forceFill([
+            'awaiting_email_trigger' => false,
+            'email_sent_at' => $mail ? now() : null,
+            'email_trigger_label' => $this->emailTriggerLabel($emailTrigger),
+            'email_trigger_date' => $triggerDate,
+            'due_date' => $triggerDate,
+        ])->save();
+
+        if (! $mail) {
+            return;
+        }
+
+        $recipients = $this->activeRecipientEmails();
+        $event->forceFill(['email_recipients' => $recipients])->save();
+
+        // Money out is "please pay", not "please collect".
+        $payable = $transaction ? (float) $transaction->amount < 0 : $event->milestone?->direction === 'out';
+        $payee = $transaction?->payee ?? $event->milestone?->payee;
+
+        $rendered = app(NotificationTemplateService::class)->render($payable ? 'finance_milestone_payable' : 'finance_milestone_triggered', [
+            'project_name' => $project->project_name,
+            'milestone_label' => $transaction?->milestone ?: ($event->milestone?->label ?? $event->key),
+            'customer_name' => $this->customerName($project),
+            'payee_name' => $this->payeeName($project, $payee),
+            'amount' => number_format(abs((float) ($transaction?->amount ?? $event->amount)), 2),
+            'project_url' => route('projects.show', $project->id),
+        ], ['project' => $project]);
+
+        foreach ($recipients as $recipient) {
+            SendHtmlEmailJob::dispatch($recipient, $rendered['subject'], $rendered['body']);
+        }
+    }
+
+    /**
+     * An account transaction was just closed. If a finance milestone raised
+     * it, every "When milestones close" row waiting on that milestone fires -
+     * once ALL the milestones it waits on are closed, so it fires on whichever
+     * of them closes last, dated the day that one was settled.
+     *
+     * A watched milestone that has not raised a transaction and never will for
+     * this project (switched off, removed, or nothing to take a share of - e.g.
+     * a Battery TPO milestone on a customer with no battery credit) is not
+     * waited for. One that still can raise one is.
+     */
+    public function triggerMilestoneClosed(AccountTransaction $transaction): void
+    {
+        try {
+            if ($transaction->status !== AccountTransaction::STATUS_CLOSED || ! $transaction->project_id) {
+                return;
+            }
+
+            $event = ProjectFinanceMilestoneEvent::where('account_transaction_id', $transaction->id)->first();
+
+            if (! $event) {
+                return;
+            }
+
+            $project = Project::find($transaction->project_id);
+            $project?->loadMissing('customer.finances.finance');
+            $financeOption = $project?->customer?->finances?->finance;
+
+            if (! $financeOption || ! (bool) $financeOption->milestone_enabled) {
+                return;
+            }
+
+            $milestones = $financeOption->milestones()
+                ->where('is_active', true)
+                ->where('trigger_type', self::TRIGGER_MILESTONE_CLOSED)
+                ->get()
+                ->filter(fn (FinanceOptionMilestone $milestone) => in_array($event->key, (array) $milestone->trigger_milestone_keys, true));
+
+            $date = $transaction->settled_date
+                ? Carbon::parse($transaction->settled_date)->toDateString()
+                : now()->toDateString();
+
+            foreach ($milestones as $milestone) {
+                if ($this->watchedMilestonesClosed($project, $financeOption, $milestone)) {
+                    $this->triggerMilestone($project, $milestone, $date);
+                }
+            }
+        } catch (\Throwable $throwable) {
+            Log::error('Finance milestone trigger failed', [
+                'project_id' => $transaction->project_id ?? null,
+                'trigger_type' => self::TRIGGER_MILESTONE_CLOSED,
+                'account_transaction_id' => $transaction->id ?? null,
+                'error' => $throwable->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Are all the milestones this row waits on closed for the project? At
+     * least one must have raised a transaction - a row whose watched
+     * milestones all raised nothing has nothing to follow.
+     */
+    private function watchedMilestonesClosed(Project $project, FinanceOption $financeOption, FinanceOptionMilestone $milestone): bool
+    {
+        $closedAny = false;
+
+        foreach ((array) $milestone->trigger_milestone_keys as $key) {
+            $event = ProjectFinanceMilestoneEvent::where('project_id', $project->id)->where('key', $key)->first();
+            $transaction = $event?->account_transaction_id ? AccountTransaction::find($event->account_transaction_id) : null;
+
+            if ($transaction) {
+                if ($transaction->status !== AccountTransaction::STATUS_CLOSED) {
+                    return false;
+                }
+
+                $closedAny = true;
+
+                continue;
+            }
+
+            if ($event) {
+                // Raised once, its transaction since deleted: nothing to wait for.
+                continue;
+            }
+
+            $watched = $financeOption->milestones()->where('key', $key)->first();
+
+            if ($watched && $watched->is_active && $this->baseAmount($project, $watched->amount_base ?: 'contract_amount') > 0) {
+                return false;
+            }
+        }
+
+        return $closedAny;
     }
 
     private function fireMatching(Project $project, string $triggerType, array $fields = [], ?int $zoneId = null): void
@@ -335,19 +774,30 @@ class FinanceMilestoneService
                 return;
             }
 
+            // Raised now, but only EXPECTED once its Email Trigger happens:
+            // until then it is held out of Expected AR. "No email" is never
+            // held - nothing is coming to release it.
+            $emailTrigger = (string) $milestone->email_trigger;
+            $triggerDate = $this->emailTriggerDate($project, $emailTrigger, $date);
+
+            // A Payable goes out: negative, so the portal lists it under the
+            // payee's payable lane. The event keeps the positive figure, which
+            // is what "Remaining" adds up.
+            $payable = $milestone->direction === 'out';
+
             $transaction = AccountTransaction::create([
                 'project_id' => $project->id,
                 'payee' => $milestone->payee ?: 'customer',
                 'milestone' => $milestone->label,
-                'amount' => $amount,
+                'amount' => $payable ? -$amount : $amount,
                 'deduction_amount' => 0,
                 'transaction_date' => $date,
-                'transaction_details' => 'Finance milestone payment: ' . $milestone->label,
+                'transaction_details' => ($payable ? 'Finance milestone payable: ' : 'Finance milestone payment: ') . $milestone->label,
+                'awaiting_email_trigger' => $emailTrigger !== self::EMAIL_NONE && $triggerDate === null,
+                'email_trigger_label' => $this->emailTriggerLabel($emailTrigger),
             ]);
 
-            $recipients = $this->activeRecipientEmails();
-
-            ProjectFinanceMilestoneEvent::create([
+            $event = ProjectFinanceMilestoneEvent::create([
                 'project_id' => $project->id,
                 'finance_option_milestone_id' => $milestone->id,
                 'key' => $milestone->key,
@@ -356,19 +806,12 @@ class FinanceMilestoneService
                 'amount' => $amount,
                 'triggered_at' => now(),
                 'account_transaction_id' => $transaction->id,
-                'email_recipients' => $recipients,
             ]);
 
-            $mail = app(NotificationTemplateService::class)->render('finance_milestone_triggered', [
-                'project_name' => $project->project_name,
-                'milestone_label' => $milestone->label,
-                'customer_name' => $this->customerName($project),
-                'amount' => number_format($amount, 2),
-                'project_url' => route('projects.show', $project->id),
-            ], ['project' => $project]);
-
-            foreach ($recipients as $recipient) {
-                SendHtmlEmailJob::dispatch($recipient, $mail['subject'], $mail['body']);
+            // Released (emailed, due) now unless the row's Email Trigger has
+            // not happened yet - then it waits for it (sendWaitingEmails).
+            if ($triggerDate !== null) {
+                $this->releaseMilestone($project, $event, $emailTrigger, $triggerDate);
             }
         });
     }
@@ -462,6 +905,20 @@ class FinanceMilestoneService
             ->unique()
             ->values()
             ->all();
+    }
+
+    /** Who a payable goes to: the project's sales partner by name, else the payee's label. */
+    private function payeeName(Project $project, ?string $payee): string
+    {
+        if ($payee === 'sales_partner') {
+            $project->loadMissing('customer.salespartner');
+
+            if ($name = $project->customer?->salespartner?->name) {
+                return $name;
+            }
+        }
+
+        return (string) (AccountTransaction::payeeOptions()[$payee] ?? $payee ?? '');
     }
 
     private function customerName(Project $project): string

@@ -417,10 +417,14 @@ section may have **no project** (`account_transactions.project_id` and
 "Miscellaneous payment" such as a lender's bonus or office costs - no
 commission, no project cost, never shown to project-scoped roles; any code
 reading `$transaction->project->...` / `$invoice->project->...` must allow for
-null. Receiving a
-customer payment, in full or in part, can raise the sales partner's commission
-(`CommissionPayableService`: received − Labor − Material − already raised, once
-both invoices are on file, due the Friday of the following week).
+null. **The automatic
+Commission Payable is SWITCHED OFF (2026-12-05)**: receiving a customer payment
+used to raise the sales partner's commission (`CommissionPayableService`:
+received − Labor − Material − already raised). The commission is now the Payable
+finance milestones Commission 1 / 2, so the two calls are commented out (kept,
+not deleted) in `TransactionPortalService::settleTransaction()` and
+`AccountTransactions::raiseCommission()`; the two portal tests about it are
+skipped with the restore steps.
 A past week or month shows only the payables PAID in it. A **batch** (was "pay
 run"; still `pay_run_date` / route `pay-run`) only tags the picked payables with
 a day: it hides and moves nothing, and the page's Batch filter narrows the
@@ -465,6 +469,57 @@ sync is gone, so the editor's rows are the truth.
   approval date, `project_zone_dates`); `zone_entered` (moved into a zone). Both
   zone kinds come from the `zones` table, so a new zone (M3) appears without
   code — see `docs/zones.md`. A new *project* date trigger needs a config line.
+- **`milestone_closed` ("When milestones close")**: the row waits on other rows
+  of the same option, stored by **key** in `trigger_milestone_keys` (json), and
+  fires when ALL of them are Closed - so on whichever closes last, dated that
+  one's `settled_date`. Hooked in `AccountTransaction::booted()` (`saved`, status
+  turned Closed), so every way of closing counts (portal payment, Account
+  Transactions form). A watched row that has not raised a transaction and never
+  will for this project (inactive, removed, base 0 - e.g. no battery credit) is
+  not waited for; one that still can is. Part payment (still Open) does not
+  count; reopening never undoes or repeats it. The editor posts each row's
+  `ref` (key, or a temporary `new_…` for a new row) and a comma-separated
+  `watch` list of refs; `syncMilestones` maps refs to keys after every row
+  exists. Validation refuses an empty list, self, a missing row, and circles.
+  Built for Commission 1 / 2 (base **Commission** = `customer_finances.commission`)
+  after the Solar + Battery TPO milestones. No backfill.
+- **Direction** (`finance_option_milestones.direction`, `FinanceMilestoneService::DIRECTIONS`):
+  `in` Receivable (positive, Expected AR - every row before 2026-12-05) or
+  `out` Payable (NEGATIVE transaction, so the portal puts it in the payee's
+  payable lane - Sales Partner -> Commission Payable). Events keep the positive
+  figure (what "Remaining" adds up). A Payable's email is the
+  `finance_milestone_payable` template ("Please pay ... to {payee_name}").
+  Commission 1 / 2 are Payable rows.
+- **Email Trigger** (`finance_option_milestones.email_trigger`, column after
+  Trigger): the row's Trigger raises the TRANSACTION; the accounting email
+  (`finance_milestone_triggered`) waits for this one. Null = "With the
+  transaction" (old behaviour); `none` = "No email" (transaction only, never
+  mailed). Options: every project date in
+  `config('finance_milestones.email_project_dates')` (all department date
+  fields - a separate, longer list than `project_dates`), zone dates, zone
+  moves (`emailTriggerOptions()`). `project_finance_milestone_events.email_sent_at`
+  marks a sent email (claimed atomically, so never twice); migration
+  `2026_12_05_000003` marked every existing event sent. Waiting emails go from
+  `triggerDateMilestones` / `triggerZoneDate` / `triggerZoneEntered`
+  (`sendWaitingEmails`), only once the date is really filled; an email trigger
+  that already happened sends with the transaction. Recipients are read at send
+  time. Built so Prepaid PPA rows raised on Project Create mail only Deal Review
+  then, and e.g. Permit Approval Date when that date is entered.
+- **The Email Trigger also gates Expected AR.** Until it happens the transaction
+  carries `account_transactions.awaiting_email_trigger = 1` and the Transaction
+  Portal leaves it out of Expected AR (rows + search). `releaseMilestone()`
+  clears it and sets `due_date` = the trigger's date (the Expected Receivable
+  Date), `email_trigger_label`, `email_trigger_date`, `email_sent_at` - the
+  record the client may ask for, shown in the portal drawer and the project's
+  Account Transactions table. "No email" is never held. See
+  `docs/transaction-portal.md`.
+- **Invoice email triggers** (`invoice:material` / `invoice:labor`, "Material /
+  Labor Invoice Date", Email Trigger only - not a transaction Trigger): the
+  project's FIRST invoice of that type releases the milestone, due on that
+  invoice's `invoice_date`. Hooked in `ProjectInvoiceDetail::booted()`
+  (`created`), so the Invoices tab and the Transaction Portal's Material "+ New"
+  both count; a later invoice of the type changes nothing. Built for a
+  user-added "Material Milestone" row.
 - **Fires once per project per `key`** (`project_finance_milestone_events`
   unique). Editing a row keeps its key, so it never fires twice; a removed row
   is soft deleted and its transactions stay. Nothing is backfilled: a new or
