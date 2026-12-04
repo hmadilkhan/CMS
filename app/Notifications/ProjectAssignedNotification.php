@@ -25,7 +25,7 @@ class ProjectAssignedNotification extends Notification
 
     public function toArray(object $notifiable): array
     {
-        $projectName = str_replace('-', ' ', $this->project->project_name);
+        $projectName = $this->project->display_name;
 
         return [
             'project_id' => $this->project->id,

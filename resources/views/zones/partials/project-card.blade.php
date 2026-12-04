@@ -59,7 +59,7 @@
                             onerror="this.onerror=null;this.src='{{ asset('assets/images/profile_av.png') }}';">
                         <div class="ms-2 min-w-0">
                             <h5 class="mb-0 fw-bold text-white text-truncate zone-card-title">
-                                {{ str_replace('-', ' ', $project->project_name) }}</h5>
+                                {{ $project->display_name }}</h5>
                             {{-- Code moved up here: it costs no row of its own. --}}
                             <span class="zone-card-code">{{ $project->code ?: '-' }}</span>
                         </div>

@@ -32,7 +32,7 @@
                         <tr>
                             <td>{{ ++$key }}</td>
                             <td>{{ $project->code }}</td>
-                            <td>{{ $project->project_name }}</td>
+                            <td>{{ $project->display_name }}</td>
                             <td>{{ $project->customer->salespartner->name }}</td>
                             <td>{{ $project->assignedPerson[0]->employee->name }}</td>
                             <td>{{ $project->department->name }}</td>

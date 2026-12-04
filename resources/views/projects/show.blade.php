@@ -2413,7 +2413,7 @@
                                         <div class="dropdown d-inline-block">
                                             <button class="project-title-status" type="button"
                                                 data-bs-toggle="dropdown" aria-expanded="false">
-                                                {{ str_replace('-', ' ', $project->project_name) }}
+                                                {{ $project->display_name }}
                                             </button>
                                             <ul class="dropdown-menu project-title-status-menu">
                                                 <li>
@@ -2434,7 +2434,7 @@
                                             </ul>
                                         </div>
                                     @else
-                                        {{ str_replace('-', ' ', $project->project_name) }}
+                                        {{ $project->display_name }}
                                     @endif
                                 </h3>
                                 @if ($customerAddress)

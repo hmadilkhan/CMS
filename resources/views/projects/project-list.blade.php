@@ -283,7 +283,7 @@
                                                     style="width: 45px; height: 45px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
                                                 <h5 class="mb-0 fw-bold ms-3 text-truncate"
                                                     style="max-width: 150px; color: #050505;">
-                                                    {{ str_replace('-', ' ', $project->project_name) }}</h5>
+                                                    {{ $project->display_name }}</h5>
                                             </div>
                                             <div class="d-flex align-items-center ms-2 flex-shrink-0">
                                                 <span class="days-badge">
@@ -465,7 +465,7 @@
                                                         style="width: 45px; height: 45px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
                                                     <h5 class="mb-0 fw-bold ms-3 text-white text-truncate"
                                                         style="max-width: 150px;">
-                                                        {{ str_replace('-', ' ', $project->project_name) }}</h5>
+                                                        {{ $project->display_name }}</h5>
                                                 </div>
                                                 <div class="d-flex align-items-center ms-2 flex-shrink-0">
                                                     <span class="days-badge">
@@ -595,7 +595,7 @@
                                                             style="width: 45px; height: 45px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
                                                         <h5 class="mb-0 fw-bold ms-3 text-white text-truncate"
                                                             style="max-width: 150px;">
-                                                            {{ str_replace('-', ' ', $project->project_name) }}</h5>
+                                                            {{ $project->display_name }}</h5>
                                                     </div>
                                                     <div class="d-flex align-items-center ms-2 flex-shrink-0">
                                                         <span class="days-badge">

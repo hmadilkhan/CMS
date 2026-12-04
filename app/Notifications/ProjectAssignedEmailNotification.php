@@ -27,7 +27,7 @@ class ProjectAssignedEmailNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $projectName = str_replace('-', ' ', $this->project->project_name);
+        $projectName = $this->project->display_name;
         $customer = $this->project->customer;
         $customerName = trim(($customer->first_name ?? '') . ' ' . ($customer->last_name ?? ''));
         $departmentName = optional($this->task->department)->name

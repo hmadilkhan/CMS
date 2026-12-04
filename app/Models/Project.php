@@ -39,6 +39,31 @@ class Project extends Model
         return $this->belongsTo(Customer::class)->withTrashed();
     }
 
+    /**
+     * The project name for display: "Carol-DuBois" reads "Carol DuBois".
+     *
+     * Project names are stored as first_name-last_name (plus an optional
+     * " - <address>" suffix), and that stored value is left alone. Only the dash
+     * that joins the customer's first and last name is replaced, so a hyphenated
+     * surname ("Shu Hui-Yang") and the " - 61st Ave" suffix keep theirs.
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        $name = (string) $this->project_name;
+        $customer = $this->customer;
+
+        if ($customer && filled($customer->first_name) && filled($customer->last_name)) {
+            $joined = $customer->first_name.'-'.$customer->last_name;
+
+            if (str_starts_with($name, $joined)) {
+                return $customer->first_name.' '.$customer->last_name.substr($name, strlen($joined));
+            }
+        }
+
+        // Name no longer matches the customer: drop the first dash between two words.
+        return preg_replace('/(?<=\S)-(?=\S)/', ' ', $name, 1);
+    }
+
     public function department()
     {
         return $this->belongsTo(Department::class)->withTrashed();
