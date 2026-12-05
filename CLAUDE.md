@@ -570,9 +570,11 @@ Activity tab**, under the department section and styled from the same CSS, with
 a tab for **every** zone — but only the current zone's tab is editable, the rest
 are read-only. A project enters Zones only once **Engineering is complete**:
 the Engineering → Permitting move enrolls it at Pre NTP (the department it LEFT
-is checked, so coming back into Permitting does not). The NTP Approval chase on
-Permitting → Installation lifts it to NTP; everything else is a manual move and
-a department move never overrides one. (Until 2026-12-03 Deal Review enrolled it
+is checked, so coming back into Permitting does not). **That is the only
+automatic zone change** - every other zone move is the Funding Manager's, and
+nothing (department move, paperwork chase) overrides one. (Until 2026-12-06 the
+NTP Approval chase on Permitting → Installation also lifted it to NTP; dropped
+at the client's request.) (Until 2026-12-03 Deal Review enrolled it
 and Site Survey promoted it to NTP; both dropped at the client's request,
 projects already on the board left as they were.) **No zone move is gated
 on a project field.** The **NTP Approval Date** left the Deal Review department

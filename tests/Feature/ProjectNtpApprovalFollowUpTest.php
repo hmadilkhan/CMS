@@ -7,6 +7,7 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Project;
 use App\Models\ProjectDocumentFollowUp;
+use App\Models\ProjectZoneMovement;
 use App\Models\SalesPartner;
 use App\Models\SubDepartment;
 use App\Models\Task;
@@ -528,28 +529,33 @@ class ProjectNtpApprovalFollowUpTest extends TestCase
         $this->assertSame(12, (int) $fixture['project']->refresh()->sub_department_id);
     }
 
-    public function test_parking_puts_the_project_on_the_funding_side_s_ntp_lane(): void
+    /*
+     * Parking never moves a zone. Until 2026-12-06 it lifted the project to NTP;
+     * the client wants Pre NTP to be the only automatic zone, and the date is
+     * filed from the M1 tab whatever zone the project is in.
+     */
+    public function test_parking_leaves_a_pre_ntp_project_in_pre_ntp(): void
     {
         $fixture = $this->fixture();
 
-        // No zone at all, which is where most of the backlog is.
+        $preNtp = Zone::where('slug', 'pre_ntp')->firstOrFail();
+        $fixture['project']->forceFill(['zone_id' => $preNtp->id, 'zone_entered_at' => now()])->save();
+
+        $this->moveToInstallation($fixture)->assertOk();
+
+        $this->assertSame('Pre NTP', $fixture['project']->refresh()->zone?->name);
+        $this->assertSame(0, ProjectZoneMovement::where('project_id', $fixture['project']->id)->count());
+    }
+
+    public function test_parking_does_not_put_a_project_with_no_zone_on_the_board(): void
+    {
+        $fixture = $this->fixture();
+
         $fixture['project']->forceFill(['zone_id' => null, 'zone_entered_at' => null])->save();
 
         $this->moveToInstallation($fixture)->assertOk();
 
-        $this->assertSame('NTP', $fixture['project']->refresh()->zone?->name);
-    }
-
-    public function test_a_project_the_funding_side_moved_further_along_is_not_pulled_back(): void
-    {
-        $fixture = $this->fixture();
-
-        $m1 = Zone::where('slug', 'm1')->firstOrFail();
-        $fixture['project']->forceFill(['zone_id' => $m1->id, 'zone_entered_at' => now()])->save();
-
-        $this->moveToInstallation($fixture)->assertOk();
-
-        $this->assertSame('M1', $fixture['project']->refresh()->zone?->name);
+        $this->assertNull($fixture['project']->refresh()->zone_id);
     }
 
     public function test_a_zone_field_nothing_is_waiting_on_is_still_read_only_from_another_zone(): void

@@ -481,14 +481,14 @@ class ZoneWorkflowTest extends TestCase
      | Approval Date. No zone move is gated on any of them.
      --------------------------------------------------------------------- */
 
-    /** A project sitting in the NTP zone, the way the NTP Approval chase leaves it. */
+    /** A project the Funding Manager has moved on to the NTP zone. */
     private function projectInNtpZone(): Project
     {
         $project = $this->projectFixture();
         $zones = app(ZoneService::class);
 
         $zones->enroll($project);
-        $zones->ensureAtLeast($project->refresh(), 'ntp');
+        $zones->move($project->refresh(), (int) Zone::where('slug', 'ntp')->value('id'));
 
         return $project->refresh();
     }

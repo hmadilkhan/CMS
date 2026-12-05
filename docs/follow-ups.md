@@ -26,7 +26,7 @@ All three are the same code. Only a config row differs.
 | Intercepted move | any earlier dept → Installation | any earlier dept → PTO | any earlier dept → Inspection | any earlier dept → Installation |
 | Parked lane | 31 Install Pending Document | 32 PTO Pending Document | 29 Inspection Pending Fire Review | 31 Install Pending Document |
 | Release lane | 12 Install Not Scheduled | 18 PTO | 16 Inspection Not Scheduled | 12 Install Not Scheduled |
-| Cleared by | picking the Meter Spot Result | uploading the bill (card or project page) | uploading the approval (card or project page) | filing the date in the Zones **NTP** tab |
+| Cleared by | picking the Meter Spot Result | uploading the bill (card or project page) | uploading the approval (card or project page) | filing the date in the Zones **M1** tab |
 | Field after clearing | the result is the field | flips to **yes**, and back to **no** if every bill is deleted | stays `1` — it *was* required | the date is the field |
 | Card collects | a **value** (dropdown) | a **file** | a **file** | — (no Operations card) |
 | Files section | — | "Utility Bills", Deal Review tab | "Fire Approval Documents", Inspection tab | — |
@@ -98,14 +98,13 @@ It is now the fourth chase, and the only one whose document arrives from
 
 Three mechanics are particular to it, all deliberate:
 
-**Parking moves the project to the NTP zone** (`ZoneService::enterForFollowUp()`,
-driven by `config('zones.follow_up_zones')`), because a zone tab only collects
-its fields while the project is in that zone — a project parked here but sitting
-in Pre NTP showed the date as read-only with no Save button, which is exactly the
-deadlock this chase must not create. The promotion is one-directional: a project
-the Funding Manager already moved to M1/M2 stays there, and for that case the
-awaited field stays writable from its own tab anyway
-(`DocumentFollowUpService::isAwaitingColumn()`).
+**Parking does not touch the zone.** The project stays in whatever zone it is
+in (normally Pre NTP). The awaited field stays writable from its own tab (M1)
+whatever the zone (`DocumentFollowUpService::isAwaitingColumn()`, asked by both
+the tab and `ZoneController::fields()`), so there is no deadlock. Until
+2026-12-06 parking also lifted the project to NTP
+(`ZoneService::enterForFollowUp()`, `config('zones.follow_up_zones')`); the
+client asked for Pre NTP to be the only automatic zone, so it was removed.
 
 
 **It opens at the move, not when the date goes missing** (`'opens_on_move' =>

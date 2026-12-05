@@ -16,9 +16,9 @@ use Illuminate\Support\Facades\DB;
  * Zones are a funding-side pipeline that runs beside the department pipeline
  * and never writes to it. Only one thing happens on a department move: a
  * project moving from Engineering into Permitting (Engineering complete) with
- * no zone yet is enrolled at Pre NTP. The NTP Approval chase may then move it
- * on to NTP (enterForFollowUp); everything else is the Funding Manager's
- * manual move, and no department move ever pulls a zone back.
+ * no zone yet is enrolled at Pre NTP. Every other zone change is the Funding
+ * Manager's manual move; nothing else moves a zone on its own (until
+ * 2026-12-06 a parked NTP Approval chase moved it to NTP).
  */
 class ZoneService
 {
@@ -117,49 +117,6 @@ class ZoneService
         }
 
         $this->applyMove($project, $zone, $userId ?? auth()->id(), $note, false);
-
-        return true;
-    }
-
-    /**
-     * A paperwork chase parked this project, and the funding side owns the
-     * document. Move the project to that chase's zone so the tab collecting the
-     * field is its own - unless it is already there or further along, which is
-     * the Funding Manager's decision and outranks this.
-     */
-    public function enterForFollowUp(Project $project, string $followUpType): bool
-    {
-        $slug = config('zones.follow_up_zones.'.$followUpType);
-
-        return $slug ? $this->ensureAtLeast($project, $slug) : false;
-    }
-
-    /**
-     * Promote a project to a zone it has not reached yet. A project with no zone
-     * enters there; one already in that zone or beyond is left alone - this
-     * never pulls a zone backwards.
-     */
-    public function ensureAtLeast(Project $project, string $slug): bool
-    {
-        $target = $this->zoneBySlug($slug);
-
-        if (! $target) {
-            return false;
-        }
-
-        $current = $project->zone_id ? $this->zones()->firstWhere('id', $project->zone_id) : null;
-
-        if ($current && (int) $current->order >= (int) $target->order) {
-            return false;
-        }
-
-        $this->applyMove(
-            $project,
-            $target,
-            null,
-            'Moved automatically: the project is waiting on a '.$target->name.' field.',
-            true
-        );
 
         return true;
     }

@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\ProjectZoneMovement;
 use App\Models\SubDepartment;
 use App\Models\Task;
+use App\Models\Zone;
 use App\Services\ZoneService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -207,7 +208,7 @@ class ZoneBackfillTest extends TestCase
         // Put on the board early by the old rules, never past Engineering.
         $early = $this->project(3);
         $zones->enroll($early);
-        $zones->ensureAtLeast($early->refresh(), 'ntp');
+        $zones->move($early->refresh(), (int) Zone::where('slug', 'ntp')->value('id'));
 
         // Was in Permitting, came back to Engineering: stays.
         $cameBack = $this->project(3);

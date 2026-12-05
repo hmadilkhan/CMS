@@ -58,8 +58,8 @@ historic backlog is exactly that, by decision — see §4.
 
 ## 3. How a project gets its zone
 
-Exactly **one** thing happens on a department move. Everything else is the
-NTP Approval chase (below) or the Funding Manager pressing Move.
+Exactly **one** thing happens on its own, on a department move. Every other
+zone change is the Funding Manager pressing Move.
 
 **Entry — Engineering complete.** A project moving from **Engineering** into
 **Permitting** (`config('zones.entry')`: `from_department_id` 3 →
@@ -72,10 +72,12 @@ worked in order, so every project makes this move once on its way forward.
 - A project that already has a zone is never touched: a department move can
   never pull a zone backwards, and the Funding Manager's manual decision
   outranks the pipeline.
-- **NTP** then comes from the Permitting → Installation move: when it parks the
-  project for the NTP Approval Date, `enterForFollowUp()` lifts it from Pre NTP
-  to NTP (see §7 and `docs/follow-ups.md`). Otherwise the Funding Manager moves
-  it.
+- **NTP**, M1, M2 and Archived come only from the Funding Manager's own move.
+  The Permitting → Installation move that parks a project for the NTP Approval
+  Date leaves its zone alone (see §7 and `docs/follow-ups.md`). Until
+  2026-12-06 that parking lifted it from Pre NTP to NTP
+  (`ZoneService::enterForFollowUp()`, `config('zones.follow_up_zones')`); the
+  client asked for Pre NTP to be the only automatic zone, so both were removed.
 
 **Changed 2026-12-03 at the client's request.** Before, a project was enrolled
 at Pre NTP on reaching **Deal Review**, promoted to NTP on reaching **Site
@@ -358,18 +360,12 @@ capture it on creation, which keeps such a project from ever being parked.
 after the write. Do not remove that call — without it the project stays parked
 with the date already on file.
 
-**Two rules bend for a field a chase is waiting on**, and both are needed or the
+**One rule bends for a field a chase is waiting on**, and it is needed or the
 project is stranded — the field is what releases it and only this side can file
-it:
+it. (Parking does NOT move the zone: until 2026-12-06 it promoted the project to
+NTP, removed at the client's request. This rule is what lets the date be filed
+from Pre NTP.)
 
-- **Parking moves the project onto the NTP lane.** When the Permitting →
-  Installation move parks a project for the NTP chase,
-  `ZoneService::enterForFollowUp()` (`config('zones.follow_up_zones')`) promotes
-  it to **NTP**. It is one-directional like every other automatic move: a
-  project the Funding Manager already pushed to M1/M2 stays there. (This was so
-  the tab collecting the date was the current zone; since the date moved to the
-  M1 tab on 2026-12-04 the rule below is what lets it be filed. The promotion
-  was kept as it was - the client asked for no automatic move here.)
 - **The awaited field stays writable from its own tab whatever the zone.** A
   project in Pre NTP or NTP still shows an editable NTP Approval Date (and a Save
   button) in the **M1** tab while the chase is open —

@@ -4,9 +4,9 @@
  * The Zones module. Zones are a second, funding-side pipeline that runs beside
  * the department pipeline without touching it - see docs/zones.md.
  *
- * Only one move happens on its own (the entry below), plus the NTP move a
- * parked NTP Approval chase makes; every other zone change is the Funding
- * Manager's manual decision and is never overridden by a department move.
+ * Only one move happens on its own (the entry below); every other zone change
+ * is the Funding Manager's manual decision and is never overridden by a
+ * department move or a paperwork chase.
  */
 return [
     /*
@@ -20,25 +20,14 @@ return [
      * Until 2026-12-03 the entry was Deal Review, and reaching Site Survey
      * promoted Pre NTP -> NTP automatically. Both were dropped at the client's
      * request: the funding board starts once Engineering is complete, and a
-     * project reaches NTP through the NTP Approval chase (follow_up_zones) or
-     * the Funding Manager's own move.
+     * project reaches NTP only through the Funding Manager's own move. (Until
+     * 2026-12-06 a parked NTP Approval chase also moved it to NTP - dropped at
+     * the client's request: Pre NTP is the only automatic zone.)
      */
     'entry' => [
         'from_department_id' => 3,  // Engineering
         'department_id' => 4,       // Permitting
         'zone' => 'pre_ntp',
-    ],
-
-    /*
-     * A paperwork chase whose document the FUNDING side owns moves the project
-     * into that zone when it parks, so the tab that collects the field is the
-     * project's own tab and the Funding Manager finds it on the right lane.
-     *
-     * One-directional: a project the Funding Manager
-     * has already pushed further along is left exactly where it is.
-     */
-    'follow_up_zones' => [
-        'ntp_approval' => 'ntp',
     ],
 
     /*
