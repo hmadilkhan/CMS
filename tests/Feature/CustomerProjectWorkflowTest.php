@@ -528,6 +528,69 @@ class CustomerProjectWorkflowTest extends TestCase
         ]);
     }
 
+    /**
+     * Deleting a finance option retires it: customers who already carry it
+     * keep it (board, project page, edit form), but no customer can be given
+     * it any more. Before, the relation skipped deleted options and the board
+     * crashed on `->finance->name` for every old project.
+     */
+    public function test_a_deleted_finance_option_stays_on_old_customers_but_cannot_be_given_to_new_ones(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        $payload = $this->validCustomerPayload($basics);
+        $retired = FinanceOption::create([
+            'name' => 'Retired Loan',
+            'loan_id' => 0,
+            'holdback' => 0,
+            'dollar_watt_value' => 0,
+            'pto_restriction' => 0,
+            'no_of_days' => 0,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('customers.store'), [...$payload, 'finance_option_id' => $retired->id])
+            ->assertRedirect(route('customers.index'));
+        $old = Customer::where('email', 'workflow.customer@example.com')->firstOrFail();
+        $project = Project::where('customer_id', $old->id)->firstOrFail();
+
+        $this->actingAs($admin)
+            ->post(route('customers.store'), [...$payload, 'email' => 'other.customer@example.com'])
+            ->assertRedirect(route('customers.index'));
+        $other = Customer::where('email', 'other.customer@example.com')->firstOrFail();
+
+        $this->actingAs($admin)->post(route('finance.option.delete'), ['id' => $retired->id])->assertJson(['status' => 200]);
+        $this->assertSoftDeleted('finance_options', ['id' => $retired->id]);
+
+        // The old customer and its project still read the option.
+        $this->assertSame('Retired Loan', $old->fresh()->finances->finance->name);
+        $this->actingAs($admin)->get(route('projects.show', $project))->assertOk()->assertSee('Retired Loan');
+        // syncRoles: the factory also hands the user Employee, and the board
+        // scopes by the first role name.
+        $admin->syncRoles([Role::firstOrCreate(['name' => 'Super Admin'])]);
+        $admin = $admin->fresh();
+        $this->actingAs($admin)->post(route('projects.list'), ['id' => $basics['department']->id])->assertOk()->assertSee('Retired Loan');
+
+        // Its edit form still offers it, marked deleted, and saving keeps it.
+        $this->actingAs($admin)->get(route('customers.edit', $old))->assertOk()->assertSee('Retired Loan (deleted)');
+        $this->actingAs($admin)
+            ->put(route('customers.update', $old), [...$payload, 'finance_option_id' => $retired->id, 'city' => 'Tempe'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame($retired->id, (int) $old->fresh()->finances->finance_option_id);
+        $this->assertSame('Tempe', $old->fresh()->city);
+
+        // Nobody else can be given it: not a new customer, not another existing one.
+        $this->actingAs($admin)->get(route('customers.create'))->assertOk()->assertDontSee('Retired Loan');
+        $this->actingAs($admin)->get(route('customers.edit', $other))->assertOk()->assertDontSee('Retired Loan');
+        $this->actingAs($admin)
+            ->post(route('customers.store'), [...$payload, 'email' => 'new.customer@example.com', 'finance_option_id' => $retired->id])
+            ->assertSessionHasErrors(['finance_option_id' => 'This finance option has been deleted and can no longer be selected.']);
+        $this->actingAs($admin)
+            ->put(route('customers.update', $other), [...$payload, 'email' => 'other.customer@example.com', 'finance_option_id' => $retired->id])
+            ->assertSessionHasErrors('finance_option_id');
+        $this->assertSame($basics['financeOption']->id, (int) $other->fresh()->finances->finance_option_id);
+    }
+
     public function test_project_creation_creates_initial_task_and_project_detail_opens(): void
     {
         $admin = $this->superAdmin();

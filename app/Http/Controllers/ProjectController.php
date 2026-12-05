@@ -359,7 +359,8 @@ class ProjectController extends Controller
     public function getProjectList(Request $request)
     {
         $result = $this->projectQuery($request);
-        $financeOption = FinanceOption::all();
+        // Deleted options a customer still carries stay in the filter.
+        $financeOption = FinanceOption::activeOrInUse()->get();
 
         return view('projects.project-list', [
             'projects' => $result['projects'],

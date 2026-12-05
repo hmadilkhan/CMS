@@ -442,6 +442,31 @@ Hui-Yang"), offers the closest names first when none matches, and writes only
 what the user left in the preview - no commission/milestone/payable side effects.
 See the Import section of `docs/transaction-portal.md`.
 
+## Deleting a finance option retires it
+
+Operations → Finance Options → delete is a soft delete (its loan terms and APRs
+go with it). It **retires** the option, it does not take it off anyone:
+
+- Customers who already carry it keep it. `CustomerFinance::finance()` / `term()`
+  / `apr()` include deleted rows (`withTrashed()`), so the board, project page,
+  ledger and milestones keep reading it. Before, the relation returned null and
+  the projects board crashed on `->finance->name` for every such project.
+- No one else can be given it. `FinanceOption::selectableRule($currentId)`
+  (customer + intake store/update) accepts a live option, or the deleted one
+  the customer being edited already has. Edit forms list
+  `FinanceOption::selectableFor($currentId)` (marked "(deleted)"); create forms
+  list live ones only. The customer form's AJAX (terms, APRs, dealer fee) serves
+  the deleted rows only for a deleted option.
+- Filters (board, reports, Transaction Portal) use `FinanceOption::activeOrInUse()`
+  so old projects stay findable.
+- Raw SQL must not filter `finance_options` / `loan_terms` / `loan_aprs` on
+  `deleted_at` when reaching them from `customer_finances`: the Report Builder
+  join (`JoinsReportTables`) and the assistant's `enforceSoftDeletes`
+  (`AiTextToSqlService::RETIRED_LOOKUP_TABLES`) skip it. Listing the options on
+  their own still hides deleted ones.
+
+Covered by `CustomerProjectWorkflowTest::test_a_deleted_finance_option_stays_on_old_customers_but_cannot_be_given_to_new_ones`.
+
 ## Finance milestones — editable rows, any trigger
 
 A finance option with Milestone = Yes raises an account transaction per

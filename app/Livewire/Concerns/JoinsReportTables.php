@@ -44,8 +44,16 @@ trait JoinsReportTables
 
             $joined[$table] = true;
 
-            $query->leftJoin($table, function ($join) use ($table, $first, $second) {
-                $join->on($first, '=', $second)->whereNull($table.'.deleted_at');
+            // A deleted finance option (and its terms / APRs) is retired, not
+            // gone: the customers who carry it keep it, so its name still shows.
+            $retired = in_array($table, ['finance_options', 'loan_terms', 'loan_aprs'], true);
+
+            $query->leftJoin($table, function ($join) use ($table, $first, $second, $retired) {
+                $join->on($first, '=', $second);
+
+                if (! $retired) {
+                    $join->whereNull($table.'.deleted_at');
+                }
             });
         };
 

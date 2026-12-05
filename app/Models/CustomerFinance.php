@@ -33,16 +33,19 @@ class CustomerFinance extends Model
 
     public function finance()
     {
-        return $this->belongsTo(FinanceOption::class,"finance_option_id","id");
+        // Deleted options included: deleting one retires it for new
+        // customers, the ones who already carry it keep it.
+        return $this->belongsTo(FinanceOption::class,"finance_option_id","id")->withTrashed();
     }
 
     public function term()
     {
-        return $this->belongsTo(LoanTerm::class,"loan_term_id","id");
+        // Deleting a finance option deletes its terms and APRs too.
+        return $this->belongsTo(LoanTerm::class,"loan_term_id","id")->withTrashed();
     }
 
     public function apr()
     {
-        return $this->belongsTo(LoanApr::class,"loan_apr_id","id");
+        return $this->belongsTo(LoanApr::class,"loan_apr_id","id")->withTrashed();
     }
 }

@@ -2,9 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\SendEmailJob;
-use App\Models\Adder;
-use App\Models\AdderSubType;
 use App\Models\AdderType;
 use App\Models\AdderUnit;
 use App\Models\BatteryType;
@@ -14,8 +11,6 @@ use App\Models\CustomerFinance;
 use App\Models\FinanceOption;
 use App\Models\InverterType;
 use App\Models\InverterTypeRate;
-use App\Models\LoanApr;
-use App\Models\LoanTerm;
 use App\Models\ModuleType;
 use App\Models\OfficeCost;
 use App\Models\Project;
@@ -27,11 +22,8 @@ use App\Models\User;
 use App\Models\UtilityCompany;
 use App\Support\PhoneNumber;
 use App\Traits\MediaTrait;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 
 class IntakeFormController extends Controller
@@ -102,7 +94,7 @@ class IntakeFormController extends Controller
             'panel_qty' => 'required',
             'sold_date' => 'required',
             'sales_partner_id' => 'required',
-            'finance_option_id' => 'required',
+            'finance_option_id' => ['required', FinanceOption::selectableRule()],
             'contract_amount' => 'required',
             'redline_costs' => 'required',
             'commission' => 'required',
@@ -142,7 +134,7 @@ class IntakeFormController extends Controller
                 "sold_production_value" => $request->sold_production_value,
             ]);
             $holdBackAmount = 0;
-            $financeOption = FinanceOption::where("id", $request->finance_option_id)->first();
+            $financeOption = FinanceOption::withTrashed()->where("id", $request->finance_option_id)->first();
             if ($financeOption->holdback == 1) {
                 $holdBackAmount = ($request->module_qty * $financeOption->dollar_watt_value);
             }
@@ -204,13 +196,13 @@ class IntakeFormController extends Controller
                 "project_name" => $request->first_name . "-" . $request->last_name,
                 "department_id" => $departmentId,
                 "sub_department_id" => $subDepartmentId,
-                "description" =>  $request->notes,
+                "description" => $request->notes,
                 "office_cost" => (!empty($officeCost) ? $officeCost->cost : ""),
                 "sales_partner_user_id" => $request->sales_partner_user_id,
                 "code" => $this->generateProjectCode(),
-                "overwrite_base_price" =>  $request->overwrite_base_price,
-                "overwrite_panel_price" =>  $request->overwrite_panel_price,
-                "pre_estimated_permit_costs" =>  $avgPermitFee->avg_permit_fee ?? 0,
+                "overwrite_base_price" => $request->overwrite_base_price,
+                "overwrite_panel_price" => $request->overwrite_panel_price,
+                "pre_estimated_permit_costs" => $avgPermitFee->avg_permit_fee ?? 0,
             ];
 
             // Add department review fields if schedule_survey is checked
@@ -285,8 +277,8 @@ class IntakeFormController extends Controller
         $customer = Customer::findOrFail($id);
         return view("intake-form.edit", [
             "customer" => $customer,
-            "financeoptions" => FinanceOption::all(),
-            "partners" =>  SalesPartner::all(),
+            "financeoptions" => FinanceOption::selectableFor($customer->finances?->finance_option_id)->get(),
+            "partners" => SalesPartner::all(),
             "inverter_types" => InverterType::all(),
             "battery_types" => BatteryType::all(),
             "modules" => ModuleType::all(),
@@ -300,8 +292,14 @@ class IntakeFormController extends Controller
     }
 
     public function update(Request $request, $id)
-    // {
     {
+        // A deleted finance option stays valid only for the customer who already has it.
+        $request->validate([
+            'finance_option_id' => ['required', FinanceOption::selectableRule(
+                Customer::findOrFail($id)->finances?->finance_option_id
+            )],
+        ]);
+
         try {
             DB::beginTransaction();
             $customer = Customer::findOrFail($id);
@@ -349,7 +347,7 @@ class IntakeFormController extends Controller
                 }
             }
             $holdBackAmount = 0;
-            $financeOption = FinanceOption::where("id", $request->finance_option_id)->first();
+            $financeOption = FinanceOption::withTrashed()->where("id", $request->finance_option_id)->first();
             if ($financeOption->holdback == 1) {
                 $holdBackAmount = ($request->module_qty * $financeOption->dollar_watt_value);
             }

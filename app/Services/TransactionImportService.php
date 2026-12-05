@@ -382,7 +382,7 @@ class TransactionImportService
             ->filter(fn ($optionId, $projectId) => isset($wanted[$projectId]))
             ->map(fn ($optionId) => (int) $optionId);
 
-        $options = FinanceOption::whereIn('id', $projectOptions->unique()->values())
+        $options = FinanceOption::withTrashed()->whereIn('id', $projectOptions->unique()->values())
             ->with(['milestones' => fn ($q) => $q->where('is_active', true)])
             ->get(['id', 'name'])
             ->filter(fn (FinanceOption $option) => $option->milestones->isNotEmpty())

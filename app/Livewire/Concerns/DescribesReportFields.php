@@ -234,8 +234,8 @@ trait DescribesReportFields
             'zones.name' => Zone::orderBy('order')->pluck('name', 'name')->toArray(),
             'module_types.name' => ModuleType::orderBy('name')->pluck('name', 'name')->toArray(),
             'inverter_types.name' => InverterType::orderBy('name')->pluck('name', 'name')->toArray(),
-            'finance_options.name' => FinanceOption::orderBy('name')->pluck('name', 'name')->toArray(),
-            'customer_finances.finance_option_id' => FinanceOption::orderBy('name')->pluck('name', 'id')->toArray(),
+            'finance_options.name' => FinanceOption::activeOrInUse()->orderBy('name')->pluck('name', 'name')->toArray(),
+            'customer_finances.finance_option_id' => FinanceOption::activeOrInUse()->orderBy('name')->pluck('name', 'id')->toArray(),
             'customer_finances.loan_term_id' => LoanTerm::orderBy('year')->get()
                 ->mapWithKeys(fn ($term) => [$term->id => $term->year.' years'])->toArray(),
             'customer_finances.loan_apr_id' => LoanApr::orderBy('apr')->get()

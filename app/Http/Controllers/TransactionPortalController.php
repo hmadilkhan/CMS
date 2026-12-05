@@ -43,7 +43,7 @@ class TransactionPortalController extends Controller
             'sections' => $sections,
             'backUrl' => $backUrl,
             'backLabel' => $backLabel,
-            'financeOptions' => FinanceOption::orderBy('name')->pluck('name')->unique()->values(),
+            'financeOptions' => FinanceOption::activeOrInUse()->orderBy('name')->pluck('name')->unique()->values(),
             // One variable: Blade's @json splits its argument on commas.
             'portalConfig' => [
                 'sections' => $sections,

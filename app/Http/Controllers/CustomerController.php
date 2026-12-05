@@ -45,7 +45,7 @@ class CustomerController extends Controller
             return false;
         }
 
-        return (int) FinanceOption::where('id', $financeOptionId)->value('loan_id') === 1;
+        return (int) FinanceOption::withTrashed()->where('id', $financeOptionId)->value('loan_id') === 1;
     }
 
     protected function financeOptionUsesCustomerPortion(?int $financeOptionId): bool
@@ -54,7 +54,7 @@ class CustomerController extends Controller
             return false;
         }
 
-        $financeOption = FinanceOption::find($financeOptionId);
+        $financeOption = FinanceOption::withTrashed()->find($financeOptionId);
 
         // Which options expose the Third Party Credit + Customer Portion pair
         // (customer_portion = contract_amount - third_party_credit) is the model's
@@ -73,6 +73,14 @@ class CustomerController extends Controller
 
         return $customer instanceof Customer
             && (bool) $customer->finances?->keepsSingleThirdPartyCredit();
+    }
+
+    /** The finance option the customer being edited already carries (null on create). */
+    protected function currentFinanceOptionId(Request $request): ?int
+    {
+        $customer = $request->route('customer');
+
+        return $customer instanceof Customer ? $customer->finances?->finance_option_id : null;
     }
 
     protected function customerValidationRules(Request $request): array
@@ -109,7 +117,8 @@ class CustomerController extends Controller
             'module_type_id' => 'required|exists:module_types,id',
             'module_qty' => 'required|numeric',
             'inverter_qty' => 'required|numeric',
-            'finance_option_id' => 'required|exists:finance_options,id',
+            // A deleted option stays valid only for the customer who already has it.
+            'finance_option_id' => ['required', FinanceOption::selectableRule($this->currentFinanceOptionId($request))],
             'loan_term_id' => 'nullable|exists:loan_terms,id',
             'loan_apr_id' => 'nullable|exists:loan_aprs,id',
             'contract_amount' => 'required|numeric',
@@ -145,7 +154,8 @@ class CustomerController extends Controller
         $moduleCost = ModuleType::where('inverter_type_id', $request->inverter_type_id)
             ->where('id', $request->module_type_id)
             ->first();
-        $financeOption = FinanceOption::find($request->finance_option_id);
+        // Validation already refused a deleted option unless it is this customer's own.
+        $financeOption = FinanceOption::withTrashed()->find($request->finance_option_id);
 
         if (empty($inverterBaseCost)) {
             throw ValidationException::withMessages([
@@ -415,7 +425,7 @@ class CustomerController extends Controller
 
         return view('customer.edit', [
             'customer' => $customer,
-            'financeoptions' => FinanceOption::all(),
+            'financeoptions' => FinanceOption::selectableFor($customer->finances?->finance_option_id)->get(),
             'partners' => SalesPartner::all(),
             'inverter_types' => InverterType::all(),
             'battery_types' => BatteryType::all(),
@@ -535,7 +545,12 @@ class CustomerController extends Controller
     public function getLoanTerms(Request $request)
     {
         try {
-            $terms = LoanTerm::where('finance_option_id', $request->id)->get();
+            // A deleted option's terms were deleted with it; show them to the
+            // old customer who still carries that option.
+            $terms = LoanTerm::query()
+                ->when(FinanceOption::onlyTrashed()->whereKey($request->id)->exists(), fn ($q) => $q->withTrashed())
+                ->where('finance_option_id', $request->id)
+                ->get();
 
             return response()->json(['status' => 200, 'terms' => $terms]);
         } catch (\Throwable $th) {
@@ -546,7 +561,7 @@ class CustomerController extends Controller
     public function getFinanceOptionById(Request $request)
     {
         try {
-            $financeOptions = FinanceOption::where('id', $request->id)->first();
+            $financeOptions = FinanceOption::withTrashed()->where('id', $request->id)->first();
             if (empty($financeOptions)) {
                 return response()->json(['status' => 404, 'message' => 'Finance option not found.'], 404);
             }
@@ -560,7 +575,11 @@ class CustomerController extends Controller
     public function getLoanAprs(Request $request)
     {
         try {
-            $aprs = LoanApr::where('loan_term_id', $request->id)->where('finance_option_id', $request->finance_option_id)->get();
+            $aprs = LoanApr::query()
+                ->when(FinanceOption::onlyTrashed()->whereKey($request->finance_option_id)->exists(), fn ($q) => $q->withTrashed())
+                ->where('loan_term_id', $request->id)
+                ->where('finance_option_id', $request->finance_option_id)
+                ->get();
 
             return response()->json(['status' => 200, 'aprs' => $aprs]);
         } catch (\Throwable $th) {
@@ -571,7 +590,12 @@ class CustomerController extends Controller
     public function getDealerFee(Request $request)
     {
         try {
-            $dealer_fee = LoanApr::where('id', $request->id)->first('dealer_fee');
+            // Includes the APRs deleted together with their finance option.
+            $dealer_fee = LoanApr::withTrashed()
+                ->where('id', $request->id)
+                ->where(fn ($q) => $q->whereNull('loan_aprs.deleted_at')
+                    ->orWhereIn('loan_aprs.finance_option_id', FinanceOption::onlyTrashed()->select('id')))
+                ->first('dealer_fee');
             if (empty($dealer_fee)) {
                 return response()->json(['status' => 404, 'message' => 'Dealer fee not found.'], 404);
             }

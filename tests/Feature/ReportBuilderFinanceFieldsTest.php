@@ -89,6 +89,24 @@ class ReportBuilderFinanceFieldsTest extends TestCase
         $this->assertEquals(22499.50, $row->customer_portion);
     }
 
+    /** A deleted finance option is retired, not gone: its customers still show it. */
+    public function test_a_report_still_names_a_deleted_finance_option(): void
+    {
+        $option = \App\Models\FinanceOption::create(['id' => 1, 'name' => 'Retired Loan']);
+        $this->customerWithFinance();
+        $option->delete();
+
+        $component = Livewire::actingAs($this->user('Report Builder'))
+            ->test(DynamicReportBuilder::class)
+            ->set('selectedFields', ['customers.first_name', 'finance_options.name'])
+            ->call('generateReport');
+
+        $row = $component->get('reportData')->first();
+
+        $this->assertSame('Jane', $row->first_name);
+        $this->assertSame('Retired Loan', $row->finance_option_name);
+    }
+
     public function test_the_holdback_amount_follows_its_own_permission(): void
     {
         Livewire::actingAs($this->user('Report Builder'))

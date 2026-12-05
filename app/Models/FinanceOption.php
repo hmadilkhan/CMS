@@ -49,4 +49,59 @@ class FinanceOption extends Model
     {
         return $this->hasMany(FinanceOptionMilestone::class)->orderBy('sort_order');
     }
+
+    /*
+     * A deleted finance option is retired, not erased: the customers who
+     * already carry it keep it (their projects, ledger and milestones read it
+     * through CustomerFinance::finance(), which includes deleted ones), but no
+     * new customer may be given it. These three say which options a screen
+     * may offer.
+     */
+
+    /**
+     * The options a customer form may offer: the live ones, plus the deleted
+     * one the customer already carries, so editing an old customer neither
+     * loses nor silently swaps its option.
+     */
+    public function scopeSelectableFor($query, $currentId = null)
+    {
+        return $query->withTrashed()->where(function ($query) use ($currentId) {
+            $query->whereNull('finance_options.deleted_at');
+
+            if (! empty($currentId)) {
+                $query->orWhere('finance_options.id', $currentId);
+            }
+        });
+    }
+
+    /**
+     * Filter lists (board, reports, Transaction Portal): the live options, plus
+     * every deleted one a customer still carries, so old projects stay findable.
+     */
+    public function scopeActiveOrInUse($query)
+    {
+        return $query->withTrashed()->where(function ($query) {
+            $query->whereNull('finance_options.deleted_at')
+                ->orWhereIn('finance_options.id', CustomerFinance::query()
+                    ->whereNotNull('finance_option_id')
+                    ->select('finance_option_id'));
+        });
+    }
+
+    /**
+     * Validation rule for a posted finance_option_id: a live option, or the
+     * deleted one the record already carries ($currentId).
+     */
+    public static function selectableRule($currentId = null): \Closure
+    {
+        return function ($attribute, $value, $fail) use ($currentId) {
+            if (static::selectableFor($currentId)->whereKey($value)->exists()) {
+                return;
+            }
+
+            $fail(static::onlyTrashed()->whereKey($value)->exists()
+                ? 'This finance option has been deleted and can no longer be selected.'
+                : 'The selected finance option is invalid.');
+        };
+    }
 }

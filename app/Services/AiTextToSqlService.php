@@ -20,12 +20,12 @@ use Throwable;
 class AiTextToSqlService
 {
     public function __construct(
-        private readonly OpenAiService        $openAiService,
-        private readonly AiSchemaService      $aiSchemaService,
-        private readonly AiPermissionService  $aiPermissionService,
-        private readonly AiSqlParserService   $aiSqlParserService,
-        private readonly AiRowScopeService    $aiRowScopeService,
-        private readonly AiProfiler           $profiler
+        private readonly OpenAiService $openAiService,
+        private readonly AiSchemaService $aiSchemaService,
+        private readonly AiPermissionService $aiPermissionService,
+        private readonly AiSqlParserService $aiSqlParserService,
+        private readonly AiRowScopeService $aiRowScopeService,
+        private readonly AiProfiler $profiler
     ) {}
 
     /**
@@ -34,6 +34,14 @@ class AiTextToSqlService
      * model can never widen a scoped user's row visibility.
      */
     private const SCOPE_TOKEN = '__PROJECT_ACCESS_SCOPE__';
+
+    /**
+     * Deleting a finance option retires it (its terms and APRs go with it):
+     * the customers who already carry it keep it. Their deleted_at is NOT
+     * enforced, or every project on a retired option would drop out of any
+     * answer that joins it. See FinanceOption::selectableFor().
+     */
+    private const RETIRED_LOOKUP_TABLES = ['finance_options', 'loan_terms', 'loan_aprs'];
 
     /**
      * Credential columns that must never appear in a generated query, even
@@ -122,7 +130,7 @@ class AiTextToSqlService
 
         return $this->run($question, $user, [
             'failed_sql' => $failedSql,
-            'db_error'   => $dbError,
+            'db_error' => $dbError,
         ], $conversationMemory);
     }
 
@@ -140,7 +148,7 @@ class AiTextToSqlService
 
             // Row-level project scope (null when the user is unscoped/admin/finance).
             $projectScope = $this->aiRowScopeService->projectScopeSql($user);
-            $isScoped     = $projectScope !== null;
+            $isScoped = $projectScope !== null;
 
             $response = $this->openAiService->createJsonResponse(
                 $this->buildInstructions($allowedSchema, $user, $isScoped),
@@ -152,7 +160,7 @@ class AiTextToSqlService
 
             $result = $response['json'] ?? [];
             $rawSql = trim((string) ($result['sql'] ?? ''));
-            $limit  = max(1, min((int) ($result['limit'] ?? 50), 100));
+            $limit = max(1, min((int) ($result['limit'] ?? 50), 100));
             $tables = array_values(array_filter((array) ($result['tables'] ?? [])));
 
             if ($rawSql === '') {
@@ -243,13 +251,13 @@ class AiTextToSqlService
             $sql = $this->enforceSoftDeletes($sql, $referencedTables);
 
             return [
-                'success'               => true,
-                'sql'                   => $sql,
-                'bindings'              => [],
-                'tables'                => $referencedTables,
-                'limit'                 => $limit,
+                'success' => true,
+                'sql' => $sql,
+                'bindings' => [],
+                'tables' => $referencedTables,
+                'limit' => $limit,
                 'requires_finance_access' => $requiresFinance,
-                'error'                 => null,
+                'error' => null,
             ];
         } catch (Throwable $e) {
             return $this->fail($e->getMessage());
@@ -262,20 +270,22 @@ class AiTextToSqlService
 
     private function buildInstructions(array $allowedSchema, User $user, bool $scoped = false): string
     {
-        $roleNames   = $user->roles->pluck('name')->join(', ');
-        $schemaJson  = json_encode($allowedSchema, JSON_PRETTY_PRINT);
-        $today       = now()->toDateString();
+        $roleNames = $user->roles->pluck('name')->join(', ');
+        $schemaJson = json_encode($allowedSchema, JSON_PRETTY_PRINT);
+        $today = now()->toDateString();
 
         // Tables that use soft deletes — the model must exclude deleted rows.
         $softDeleteTables = collect($allowedSchema)
             ->filter(fn ($cfg) => in_array('deleted_at', (array) ($cfg['columns'] ?? []), true))
             ->keys()
+            ->reject(fn ($table) => in_array($table, self::RETIRED_LOOKUP_TABLES, true))
             ->implode(', ');
         $softDeleteRule = $softDeleteTables !== ''
             ? "\n- SOFT DELETES: these tables hide deleted rows via deleted_at — ALWAYS add `<table>.deleted_at IS NULL` for each one you query: {$softDeleteTables}."
+                ."\n- RETIRED OPTIONS: a deleted finance_options / loan_terms / loan_aprs row still belongs to the customers who carry it. When reaching one from customer_finances, do NOT filter its deleted_at. Add `finance_options.deleted_at IS NULL` only when listing the finance options themselves (what can be offered today)."
             : '';
-        $scopeRules  = $scoped ? $this->scopeRules() : '';
-        $scopeNote   = $scoped
+        $scopeRules = $scoped ? $this->scopeRules() : '';
+        $scopeNote = $scoped
             ? "\n- Today's date and row-access scope rules in the ROW ACCESS section are MANDATORY."
             : '';
         $deptGrounding = $this->domainGrounding();
@@ -331,7 +341,7 @@ PROMPT;
      */
     private function domainGrounding(): string
     {
-        return Cache::remember('ai_tts_domain_grounding_v6', 1800, function () {
+        return Cache::remember('ai_tts_domain_grounding_v7', 1800, function () {
             $departments = $this->distinctColumn('departments', 'name');
             $subDepartments = $this->distinctColumn('sub_departments', 'name');
             $statuses = $this->distinctColumn('tasks', 'status');
@@ -370,8 +380,8 @@ PROMPT;
                 $lines[] = '## Financing method / finance option grouping';
                 $lines[] = '- "Financing method", "finance option", "finance type", "financing type" all refer to `finance_options.name`.';
                 $lines[] = '- finance_options.name values: '.$financeOptions->implode(', ').'.';
-                $lines[] = '- Join path to reach the financing option from projects: `JOIN customers ON customers.id = projects.customer_id JOIN customer_finances ON customer_finances.customer_id = customers.id AND customer_finances.deleted_at IS NULL JOIN finance_options ON finance_options.id = customer_finances.finance_option_id AND finance_options.deleted_at IS NULL`.';
-                $lines[] = '- For "projects per/by financing method" or "projects financing-method-wise": GROUP BY `finance_options.name` and COUNT(DISTINCT projects.id). Example: `SELECT finance_options.name AS financing_method, COUNT(DISTINCT projects.id) AS project_count FROM projects JOIN customers ON customers.id = projects.customer_id JOIN customer_finances ON customer_finances.customer_id = customers.id AND customer_finances.deleted_at IS NULL JOIN finance_options ON finance_options.id = customer_finances.finance_option_id AND finance_options.deleted_at IS NULL WHERE projects.deleted_at IS NULL GROUP BY finance_options.name ORDER BY project_count DESC LIMIT 100`.';
+                $lines[] = '- Join path to reach the financing option from projects: `JOIN customers ON customers.id = projects.customer_id JOIN customer_finances ON customer_finances.customer_id = customers.id AND customer_finances.deleted_at IS NULL JOIN finance_options ON finance_options.id = customer_finances.finance_option_id` (no finance_options.deleted_at filter: a deleted option stays on the customers who carry it).';
+                $lines[] = '- For "projects per/by financing method" or "projects financing-method-wise": GROUP BY `finance_options.name` and COUNT(DISTINCT projects.id). Example: `SELECT finance_options.name AS financing_method, COUNT(DISTINCT projects.id) AS project_count FROM projects JOIN customers ON customers.id = projects.customer_id JOIN customer_finances ON customer_finances.customer_id = customers.id AND customer_finances.deleted_at IS NULL JOIN finance_options ON finance_options.id = customer_finances.finance_option_id WHERE projects.deleted_at IS NULL GROUP BY finance_options.name ORDER BY project_count DESC LIMIT 100`.';
                 $lines[] = '- A customer may have more than one customer_finances record; always use COUNT(DISTINCT projects.id) to avoid inflating counts.';
             }
 
@@ -477,17 +487,17 @@ PROMPT;
     private function jsonSchema(): array
     {
         return [
-            'type'   => 'json_schema',
-            'name'   => 'text_to_sql_result',
+            'type' => 'json_schema',
+            'name' => 'text_to_sql_result',
             'strict' => true,
             'schema' => [
-                'type'                 => 'object',
+                'type' => 'object',
                 'additionalProperties' => false,
-                'required'             => ['sql', 'tables', 'limit'],
-                'properties'           => [
-                    'sql'    => ['type' => 'string'],
+                'required' => ['sql', 'tables', 'limit'],
+                'properties' => [
+                    'sql' => ['type' => 'string'],
                     'tables' => ['type' => 'array', 'items' => ['type' => 'string']],
-                    'limit'  => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100],
                 ],
             ],
         ];
@@ -516,8 +526,8 @@ PROMPT;
 
             if (! empty($columns)) {
                 $schema[$table] = [
-                    'columns'       => $columns,
-                    'access_rule'   => $this->aiSchemaService->getAccessRule($table),
+                    'columns' => $columns,
+                    'access_rule' => $this->aiSchemaService->getAccessRule($table),
                     'relationships' => $this->aiSchemaService->getRelationships($table),
                 ];
             }
@@ -596,13 +606,19 @@ PROMPT;
      * soft-deleted rows. Inserts into the existing WHERE (or starts one) just
      * before any GROUP BY / HAVING / ORDER BY / LIMIT clause.
      *
-     * @param array<int,string> $tables
+     * @param  array<int,string>  $tables
      */
     private function enforceSoftDeletes(string $sql, array $tables): string
     {
         $needed = [];
 
         foreach (array_unique($tables) as $table) {
+            // Reached through a customer's finance row: keep retired options.
+            // Listing the options themselves still hides the deleted ones.
+            if (in_array($table, self::RETIRED_LOOKUP_TABLES, true) && in_array('customer_finances', $tables, true)) {
+                continue;
+            }
+
             // Only tables that actually have a soft-delete column.
             if (! in_array('deleted_at', $this->aiSchemaService->getAllowedColumns($table), true)) {
                 continue;
@@ -657,8 +673,8 @@ PROMPT;
     {
         return [
             'success' => false,
-            'sql'     => null,
-            'error'   => $error,
+            'sql' => null,
+            'error' => $error,
         ];
     }
 }

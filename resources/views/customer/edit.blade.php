@@ -444,7 +444,7 @@
                                         value="{{ $financeOption->id }}"
                                         data-tpo-split="{{ $financeOption->usesCustomerPortion() ? 1 : 0 }}"
                                         data-dealer-fee-base="{{ $financeOption->chargesDealerFeeOnCustomerPortion() ? 'customer_portion' : 'contract_amount' }}">
-                                        {{ $financeOption->name }}
+                                        {{ $financeOption->name }}{{ $financeOption->trashed() ? ' (deleted)' : '' }}
                                     </option>
                                 @endforeach
                             </select>

@@ -3,9 +3,9 @@
 namespace Tests\Unit;
 
 use App\Models\User;
-use App\Services\AiPermissionService;
 use App\Services\AiAnswerFormatterService;
 use App\Services\AiEntityResolverService;
+use App\Services\AiPermissionService;
 use App\Services\AiPlanValidatorService;
 use App\Services\AiQueryPlannerService;
 use App\Services\AiSchemaService;
@@ -1237,14 +1237,14 @@ class AiServicesTest extends TestCase
 
     public function test_planner_resolves_followup_from_previous_context(): void
     {
-        $user    = $this->userWithRole('Admin');
+        $user = $this->userWithRole('Admin');
         $planner = app(AiQueryPlannerService::class);
 
         $previous = [
-            'intent'                  => 'project_count',
-            'tables'                  => ['projects', 'departments'],
-            'columns'                 => ['id', 'name'],
-            'filters'                 => [['column' => 'name', 'operator' => 'like', 'value' => 'deal review']],
+            'intent' => 'project_count',
+            'tables' => ['projects', 'departments'],
+            'columns' => ['id', 'name'],
+            'filters' => [['column' => 'name', 'operator' => 'like', 'value' => 'deal review']],
             'requires_finance_access' => false,
         ];
 
@@ -1296,8 +1296,8 @@ class AiServicesTest extends TestCase
         // A self-contained question must NOT be treated as a follow-up even when a
         // previous context exists (no back-reference words).
         $previous = [
-            'intent'  => 'project_count',
-            'tables'  => ['projects'],
+            'intent' => 'project_count',
+            'tables' => ['projects'],
             'filters' => [],
         ];
 
@@ -1365,5 +1365,28 @@ class AiServicesTest extends TestCase
         $user->syncRoles([Role::firstOrCreate(['name' => $role, 'guard_name' => 'web'])]);
 
         return $user->fresh();
+    }
+
+    /**
+     * A deleted finance option stays on the customers who carry it, so a query
+     * that reaches it through customer_finances must not drop their projects.
+     * Listing the options on their own still hides the deleted ones.
+     */
+    public function test_text_to_sql_keeps_retired_finance_options_on_their_customers(): void
+    {
+        $service = app(\App\Services\AiTextToSqlService::class);
+        $enforce = new \ReflectionMethod($service, 'enforceSoftDeletes');
+        $enforce->setAccessible(true);
+
+        $viaCustomer = $enforce->invoke(
+            $service,
+            'select finance_options.name, count(*) from customer_finances join finance_options on finance_options.id = customer_finances.finance_option_id group by finance_options.name',
+            ['customer_finances', 'finance_options']
+        );
+        $this->assertStringContainsString('customer_finances.deleted_at is null', $viaCustomer);
+        $this->assertStringNotContainsString('finance_options.deleted_at', $viaCustomer);
+
+        $optionsAlone = $enforce->invoke($service, 'select finance_options.name from finance_options', ['finance_options']);
+        $this->assertStringContainsString('finance_options.deleted_at is null', $optionsAlone);
     }
 }
