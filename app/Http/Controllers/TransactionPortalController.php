@@ -133,7 +133,7 @@ class TransactionPortalController extends Controller
                     'payee' => ['required', Rule::in(array_diff($payees, TransactionPortalService::OWN_SECTION_PAYEES))],
                     'due_date' => 'nullable|date',
                 ],
-                'com' => ['due_date' => 'nullable|date'],
+                'com', 'lab' => ['due_date' => 'nullable|date'],
                 default => [],
             };
 

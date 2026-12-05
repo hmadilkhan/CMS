@@ -379,7 +379,13 @@ makes a second one per invoice). The commission still waits for both invoices.
   transaction per Labor invoice: payee Sub-Contractor, milestone
   `Full Payment - Invoice #<n>`, amount = **-(invoice amount)**, date = the
   inspection approval date, details `Labor Payable - <sub-contractor name>`,
-  status Open. The invoice number is read from the uploaded file's name
+  status Open, due the **Friday of the week after** (pay run).
+- **Pay-run due date:** any OPEN Sales Partner / Sub-Contractor payable saved
+  without a `due_date` gets the Friday of the week after its `transaction_date`
+  (`AccountTransaction::payRunDueDate()`, set in `AccountTransaction::booted()`
+  so every path - milestone commission, Labor Payable, portal, form, import -
+  gets it). Before 2026-12-06 Labor had none and "No email" commission
+  milestones never got one. See `docs/transaction-portal.md`. The invoice number is read from the uploaded file's name
   (`INVOICE_2207_from_...pdf`) because invoices have no number field.
 - `account_transactions.project_invoice_detail_id` links it to its invoice and
   is what stops a second one (deleted ones included). No sub-contractor on the

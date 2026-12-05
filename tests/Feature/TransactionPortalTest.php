@@ -14,6 +14,7 @@ use App\Services\CommissionPayableService;
 use App\Services\TransactionPortalService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -126,6 +127,56 @@ class TransactionPortalTest extends TestCase
     private function week(): array
     {
         return ['start' => '2026-11-01', 'end' => '2026-11-07'];
+    }
+
+    public function test_open_commission_and_labor_payables_are_due_on_the_next_pay_run(): void
+    {
+        $project = $this->project();
+        // Saturday 12/05 -> Friday 12/11; Monday 12/07 -> Friday 12/18.
+        $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -10459.40, 'transaction_date' => '2026-12-05']);
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -5000, 'transaction_date' => '2026-12-07']);
+        $this->assertSame('2026-12-11', substr((string) $commission->due_date, 0, 10));
+        $this->assertSame('2026-12-18', substr((string) $labor->due_date, 0, 10));
+
+        // A date given is kept; paid history, money in and other payees get none.
+        $given = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -1, 'transaction_date' => '2026-12-05', 'due_date' => '2026-12-31']);
+        $paid = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -1, 'transaction_date' => '2026-12-05', 'status' => 'Closed']);
+        $supplier = $this->transaction($project, ['payee' => 'supplier', 'amount' => -1, 'transaction_date' => '2026-12-05']);
+        $received = $this->transaction($project, ['payee' => 'customer', 'amount' => 1, 'transaction_date' => '2026-12-05']);
+        $this->assertSame('2026-12-31', substr((string) $given->due_date, 0, 10));
+        $this->assertNull($paid->due_date);
+        $this->assertNull($supplier->due_date);
+        $this->assertNull($received->due_date);
+
+        // The portal's "+ New" Labor: left empty, the pay run after the inspection date.
+        $item = $this->actingAs($this->creator())->postJson(route('transaction-portal.store'), [
+            'section' => 'lab', 'project_id' => $project->id, 'milestone' => 'Full Payment', 'amount' => 400,
+            'transaction_date' => '2026-11-02', 'transaction_details' => 'Labor Payable',
+        ])->assertOk()->json('item');
+        $this->assertSame('2026-11-13', substr((string) AccountTransaction::findOrFail((int) substr($item, 1))->due_date, 0, 10));
+    }
+
+    public function test_the_backfill_gives_open_pay_run_payables_a_due_date(): void
+    {
+        $project = $this->project();
+        $row = fn (array $attributes) => DB::table('account_transactions')->insertGetId($attributes + [
+            'project_id' => $project->id, 'milestone' => 'M', 'deduction_amount' => 0, 'transaction_details' => 'x',
+            'transaction_date' => '2026-12-05', 'status' => 'Open', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $labor = $row(['payee' => 'sub_contractor', 'amount' => -5000]);
+        $commission = $row(['payee' => 'sales_partner', 'amount' => -100]);
+        $kept = $row(['payee' => 'sales_partner', 'amount' => -100, 'due_date' => '2026-12-31']);
+        $paid = $row(['payee' => 'sub_contractor', 'amount' => -100, 'status' => 'Closed']);
+        $supplier = $row(['payee' => 'supplier', 'amount' => -100]);
+
+        (require database_path('migrations/2026_12_06_000001_backfill_pay_run_due_dates.php'))->up();
+
+        $due = DB::table('account_transactions')->pluck('due_date', 'id');
+        $this->assertSame('2026-12-11', substr((string) $due[$labor], 0, 10));
+        $this->assertSame('2026-12-11', substr((string) $due[$commission], 0, 10));
+        $this->assertSame('2026-12-31', substr((string) $due[$kept], 0, 10));
+        $this->assertNull($due[$paid]);
+        $this->assertNull($due[$supplier]);
     }
 
     public function test_commission_is_due_the_friday_of_the_following_week(): void
@@ -284,15 +335,20 @@ class TransactionPortalTest extends TestCase
     public function test_labor_and_commission_payables_go_to_their_own_sections(): void
     {
         $project = $this->project();
-        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-11-02']);
+        // Inspection approved last week: due on this week's pay run (Friday 11/06).
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-10-27']);
+        // Inspection approved this week: due on next week's pay run, so not in this week yet.
+        $laborNextWeek = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -800, 'transaction_date' => '2026-11-02']);
         $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -2063.08, 'transaction_date' => '2026-10-23', 'due_date' => '2026-10-30']);
         $paidLastMonth = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -50, 'transaction_date' => '2026-09-01', 'status' => 'Closed']);
 
         $rows = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.data', $this->week()))->json('rows'))->keyBy('id');
 
         $this->assertSame('lab', $rows['t'.$labor->id]['b']);
-        $this->assertNull($rows['t'.$labor->id]['due']);
+        $this->assertSame('2026-11-06', $rows['t'.$labor->id]['due']);
         $this->assertEquals(4560, $rows['t'.$labor->id]['amount']);
+        $this->assertSame('2026-11-13', substr((string) $laborNextWeek->fresh()->due_date, 0, 10));
+        $this->assertFalse($rows->has('t'.$laborNextWeek->id));
         $this->assertSame('com', $rows['t'.$commission->id]['b']); // overdue, carried into this week
         $this->assertFalse($rows->has('t'.$paidLastMonth->id));
     }
@@ -366,7 +422,7 @@ class TransactionPortalTest extends TestCase
     {
         $project = $this->project();
         // Today is Wednesday 11/04; the batch is for Friday 11/06.
-        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-11-02']);
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-10-27']); // due 11/06
         $carried = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -300, 'transaction_date' => '2026-10-01', 'due_date' => '2026-10-09']);
         $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -2063.08, 'transaction_date' => '2026-10-27', 'due_date' => '2026-11-05']);
         $material = $this->invoice($project, 'material', 18320.75, '2026-10-04'); // due 11/03
@@ -542,8 +598,8 @@ class TransactionPortalTest extends TestCase
         $refund = $this->transaction($project, ['payee' => 'customer', 'amount' => -75.50, 'transaction_date' => '2026-11-03']);
         $noPayee = $this->transaction($project, ['payee' => null, 'amount' => -40, 'transaction_date' => '2026-11-02']);
         $nextWeek = $this->transaction($project, ['payee' => 'others', 'amount' => -10, 'transaction_date' => '2026-11-12']);
-        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560]);
-        $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -300]);
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-10-27']); // due 11/06
+        $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -300, 'transaction_date' => '2026-10-27']);
 
         $user = $this->finance();
         $rows = collect($this->actingAs($user)->getJson(route('transaction-portal.data', $this->week()))->json('rows'))->keyBy('id');

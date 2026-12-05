@@ -161,7 +161,7 @@ class TransactionPortalService
         }
 
         if (in_array('lab', $sections, true)) {
-            $rows[] = $this->payables($user, 'sub_contractor', 'transaction_date', $start, $end, $mode)
+            $rows[] = $this->payables($user, 'sub_contractor', 'COALESCE(due_date, transaction_date)', $start, $end, $mode)
                 ->with('invoice')
                 ->get()
                 ->map(fn ($t) => $this->laborRow($t));
@@ -453,7 +453,7 @@ class TransactionPortalService
         $amount = round(abs((float) $data['amount']), 2);
         $date = Carbon::parse($data['transaction_date'])->toDateString();
         $dueDate = match ($section) {
-            'com' => Carbon::parse($data['due_date'] ?? CommissionPayableService::dueDate($date))->toDateString(),
+            'com', 'lab' => Carbon::parse($data['due_date'] ?? AccountTransaction::payRunDueDate($date))->toDateString(),
             'oth' => empty($data['due_date']) ? null : Carbon::parse($data['due_date'])->toDateString(),
             default => null,
         };
@@ -888,7 +888,7 @@ class TransactionPortalService
             'b' => 'lab',
             'milestone' => $t->milestone,
             'inspection' => $this->date($t->transaction_date),
-            'due' => null,
+            'due' => $this->date($t->due_date),
             'amount' => $this->payableAmount($t),
             'status' => $t->status,
             'paidOn' => $this->date($t->settled_date),

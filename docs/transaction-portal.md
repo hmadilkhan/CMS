@@ -11,7 +11,7 @@ prototype; keep the screen as it is.
 | `ear` | Expected Accounts Receivable | `account_transactions`, `status = Open`, `amount > 0`, `awaiting_email_trigger = 0` | `due_date` (falls back to `transaction_date`) |
 | `aar` | Actual Accounts Receivable | one item per payment received on them (`transaction_payments`), part payments too; a row closed before payments were recorded one by one shows its one settlement | `paid_on` (`settled_date` for the old rows) |
 | `com` | Commission Payable | `payee = sales_partner`, `amount < 0` | `due_date` (falls back to `transaction_date`) |
-| `lab` | Labor Payable | `payee = sub_contractor`, `amount < 0` | `transaction_date` (the Inspection Approval Date) |
+| `lab` | Labor Payable | `payee = sub_contractor`, `amount < 0` | `due_date` (falls back to `transaction_date`, the Inspection Approval Date) |
 | `mat` | Material Invoices Payable | `project_invoice_details`, `invoice_type = material` | invoice date + `material_due_days` (30) |
 | `oth` | Other Payables | `amount < 0` with any other payee (Supplier, Others, Customer, a user-added payee) or none | `due_date` (falls back to `transaction_date`) |
 
@@ -308,15 +308,38 @@ commission now = all money received (settled_amount of positive rows, part payme
   or while the result is not above 0. The next payment received works it out
   again. Uploading an invoice later does not trigger it by itself.
 - Payee Sales Partner, amount negative, `transaction_date` = date received,
-  `due_date` = **Friday of the week after** that date (`dueDate()`, weeks start
-  on `transaction_portal.week_starts_on`).
+  `due_date` = **Friday of the week after** that date (`dueDate()`, now
+  `AccountTransaction::payRunDueDate()`, weeks start on
+  `transaction_portal.week_starts_on`).
 - Hand-entered commission rows count as already raised, so it is never paid twice.
 
 ## Labor
 
 The Labor Payable is still raised by `SubContractorPayableService` on the
-Inspection Approval Date. It has **no due date** yet (client to confirm), so it
-never shows as overdue.
+Inspection Approval Date. Since 2026-12-06 it is due on the **pay run**, like
+the commission - see "Pay-run due date" below - so it sits in the week of that
+Friday and turns overdue after it.
+
+## Pay-run due date (commission + labor, 2026-12-06)
+
+An **open** payable to the Sales Partner or the Sub-Contractor
+(`AccountTransaction::PAY_RUN_PAYEES`, amount negative) saved with no
+`due_date` gets `due_date` = **Friday of the week after** its
+`transaction_date` (`AccountTransaction::payRunDueDate()`, weeks start on
+`transaction_portal.week_starts_on`). It is set in `AccountTransaction::booted()`
+(`saving`), so every path gets it: a finance milestone (Commission 1 / 2 are
+"No email", which never released and so never had one), the Labor Payable,
+portal "+ New" (Commission and Labor both take an optional Due date), the
+Account Transactions form and the import. A date already given is kept; a row
+saved Closed (paid history) gets none. A commission milestone whose Email
+Trigger releases it later is due on the pay run after the trigger's date, not
+the trigger's date itself (`releaseMilestone`).
+
+Before this, the commission card showed "Due -" for every milestone-raised
+commission, and Labor never had a due date at all ("client to confirm"; the
+client chose the pay run on 2026-12-06). Migration
+`2026_12_06_000001_backfill_pay_run_due_dates` gave the open ones already there
+their date.
 
 Covered by `tests/Feature/TransactionPortalTest.php`.
 
@@ -384,7 +407,7 @@ Permit Approval Date is entered): until then `awaiting_email_trigger = 1` keeps
 it out of Expected AR and out of search. When the trigger happens
 (`FinanceMilestoneService::releaseMilestone`) the row is released, its
 `due_date` becomes the trigger's own date (a back-dated permit date makes it
-overdue at once), and it keeps `email_trigger_label`, `email_trigger_date` and
+overdue at once; a commission payable is due on the pay run after it), and it keeps `email_trigger_label`, `email_trigger_date` and
 `email_sent_at` - shown in the drawer (Email Trigger / Email Sent) and in the
 project page's Account Transactions table. "With the transaction" is due on the
 transaction date; "No email" is never held and has no email record. A row paid

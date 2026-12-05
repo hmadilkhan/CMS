@@ -723,6 +723,7 @@ class FinanceMilestoneTest extends TestCase
         $this->assertEquals(-1000, (float) $commission->amount, '50% of the customer\'s 2,000 commission, paid out.');
         $this->assertSame('sales_partner', $commission->payee);
         $this->assertSame('2026-12-03', \Carbon\Carbon::parse($commission->transaction_date)->toDateString(), 'Dated the day the last one was settled.');
+        $this->assertSame('2026-12-11', \Carbon\Carbon::parse($commission->due_date)->toDateString(), 'Due on the pay run after: the Friday of the next week.');
         $this->assertNull($this->transaction($project, 'Commission 2'), 'Commission 2 waits for the M2 rows.');
 
         $this->close($project, 'Solar Milestone 2', '2026-12-10');

@@ -91,6 +91,7 @@ class SubContractorPayableTest extends TestCase
         $this->assertEquals(-6020.00, (float) $transaction->amount);
         $this->assertEquals(0, (float) $transaction->deduction_amount);
         $this->assertSame('2026-08-27', substr((string) $transaction->transaction_date, 0, 10));
+        $this->assertSame('2026-09-04', substr((string) $transaction->due_date, 0, 10), 'Due on the pay run after the inspection approval date.');
         $this->assertSame('Labor Payable - Electrical Best Services', $transaction->transaction_details);
         $this->assertSame('Open', $transaction->status);
         $this->assertSame($invoice->id, (int) $transaction->project_invoice_detail_id);

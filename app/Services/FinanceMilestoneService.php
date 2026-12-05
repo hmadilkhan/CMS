@@ -590,7 +590,10 @@ class FinanceMilestoneService
             'email_sent_at' => $mail ? now() : null,
             'email_trigger_label' => $this->emailTriggerLabel($emailTrigger),
             'email_trigger_date' => $triggerDate,
-            'due_date' => $triggerDate,
+            // A commission is paid on the pay run after its trigger.
+            'due_date' => $transaction->paidOnPayRun()
+                ? AccountTransaction::payRunDueDate($triggerDate)->toDateString()
+                : $triggerDate,
         ])->save();
 
         if (! $mail) {

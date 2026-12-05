@@ -74,8 +74,44 @@ class AccountTransaction extends Model
      * payment, the Account Transactions form - and failures are logged, never
      * thrown back at the save.
      */
+    /**
+     * The payables paid on the weekly pay run: the Sales Partner's commission
+     * and the Sub-Contractor's labor. Due the Friday of the week after.
+     */
+    public const PAY_RUN_PAYEES = ['sales_partner', 'sub_contractor'];
+
+    /** The Friday of the week after the one `$date` falls in (weeks start on `transaction_portal.week_starts_on`). */
+    public static function payRunDueDate(\Carbon\Carbon|string $date): \Carbon\Carbon
+    {
+        $weekStart = (int) config('transaction_portal.week_starts_on', \Carbon\Carbon::SUNDAY);
+
+        return \Carbon\Carbon::parse($date)
+            ->startOfWeek($weekStart)
+            ->addWeek()
+            ->addDays((\Carbon\Carbon::FRIDAY - $weekStart + 7) % 7);
+    }
+
+    /** Money out to a pay-run payee (commission, labor). */
+    public function paidOnPayRun(): bool
+    {
+        return in_array($this->payee, self::PAY_RUN_PAYEES, true) && (float) $this->amount < 0;
+    }
+
     protected static function booted(): void
     {
+        // An open commission / labor payable with no due date is due on the
+        // pay run after its date - however it was made (finance milestone,
+        // Labor Payable, portal, Account Transactions form, import). A date
+        // already given is kept; a row saved Closed (paid history) gets none.
+        static::saving(function (self $transaction) {
+            if (empty($transaction->due_date)
+                && ! empty($transaction->transaction_date)
+                && ($transaction->status ?? self::STATUS_OPEN) === self::STATUS_OPEN
+                && $transaction->paidOnPayRun()) {
+                $transaction->due_date = self::payRunDueDate($transaction->transaction_date)->toDateString();
+            }
+        });
+
         static::saved(function (self $transaction) {
             $closedNow = $transaction->status === self::STATUS_CLOSED
                 && ($transaction->wasRecentlyCreated || $transaction->wasChanged('status'));

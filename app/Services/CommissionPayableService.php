@@ -126,15 +126,10 @@ class CommissionPayableService
         return round($received - $invoices - $raised, 2);
     }
 
-    /** The Friday of the week after the one `$date` falls in. */
+    /** The Friday of the week after the one `$date` falls in (the pay run). */
     public static function dueDate(Carbon|string $date): Carbon
     {
-        $weekStart = (int) config('transaction_portal.week_starts_on', Carbon::SUNDAY);
-
-        return Carbon::parse($date)
-            ->startOfWeek($weekStart)
-            ->addWeek()
-            ->addDays((Carbon::FRIDAY - $weekStart + 7) % 7);
+        return AccountTransaction::payRunDueDate($date);
     }
 
     private function actor(): string

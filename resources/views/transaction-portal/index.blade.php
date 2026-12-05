@@ -390,8 +390,8 @@
     const byId = id => rows.find(r => r.id === id);
     // The date a row is placed in a week by. A paid payable sits in the week it was paid.
     const key = r => (r.b !== 'ear' && r.b !== 'aar' && r.status === 'Closed' && r.paidOn) ? r.paidOn
-        : ({ ear: r.expected, aar: r.received, com: r.due || r.paymentReceived, lab: r.inspection, mat: r.due, oth: r.due })[r.b];
-    // The date a row is late after; labor has none yet.
+        : ({ ear: r.expected, aar: r.received, com: r.due || r.paymentReceived, lab: r.due || r.inspection, mat: r.due, oth: r.due })[r.b];
+    // The date a row is late after.
     const dueOf = r => r.b === 'ear' ? r.expected : (r.b === 'aar' ? null : r.due);
     const isOverdue = r => r.status === 'Open' && !!dueOf(r) && d(dueOf(r)) < TODAY;
     // Batch: payables picked to be paid on a day of the period shown (stored as payRun).
@@ -493,7 +493,7 @@
             case 'ear': return (r.milestone ? esc(r.milestone) : (r.misc ? txt(r.milestone) : txt(r.finance, 'No finance option'))) + ' · Expected ' + us(r.expected);
             case 'aar': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner') + ' · ' + txt(r.finance, 'No finance option')) + ' · Received ' + us(r.received);
             case 'com': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner')) + ' · Payment rec’d ' + us(r.paymentReceived) + ' · Due ' + us(r.due);
-            case 'lab': return (r.misc ? txt(r.milestone) : txt(r.sub, 'No sub-contractor')) + ' · Inspection approved ' + us(r.inspection);
+            case 'lab': return (r.misc ? txt(r.milestone) : txt(r.sub, 'No sub-contractor')) + ' · Inspection approved ' + us(r.inspection) + (r.due ? ' · Due ' + us(r.due) : '');
             case 'oth': return txt(r.payee, 'No payee') + (r.milestone ? ' · ' + esc(r.milestone) : '') + ' · Due ' + us(r.due);
             default: return 'Invoice ' + us(r.invoiceDate) + ' · Due ' + us(r.due);
         }
@@ -866,6 +866,7 @@
             case 'lab':
                 return project + milestone('Full Payment') +
                     row(fld('amount', 'Amount', money2('amount', ' required')), fld('transaction_date', 'Inspection approval date', inp('transaction_date', 'date', ' required value="' + today() + '"'))) +
+                    fld('due_date', 'Due date', inp('due_date', 'date'), 'Left empty: the Friday of the week after the inspection approval date.', true) +
                     details('Labor Payable');
             case 'mat':
                 return project +
