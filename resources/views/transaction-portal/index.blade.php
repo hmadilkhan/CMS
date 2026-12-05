@@ -488,8 +488,9 @@
     const statusChip = r => '<span class="chip st">' + esc(r.status) + '</span>';
     function meta(r) {
         switch (r.b) {
-            // A miscellaneous payment (no project) says what it is: its milestone.
-            case 'ear': return (r.misc ? txt(r.milestone) : txt(r.finance, 'No finance option')) + ' · Expected ' + us(r.expected);
+            // The card names the milestone being collected; the finance option
+            // stands in only for a row that has none (it stays in the drawer).
+            case 'ear': return (r.milestone ? esc(r.milestone) : (r.misc ? txt(r.milestone) : txt(r.finance, 'No finance option'))) + ' · Expected ' + us(r.expected);
             case 'aar': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner') + ' · ' + txt(r.finance, 'No finance option')) + ' · Received ' + us(r.received);
             case 'com': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner')) + ' · Payment rec’d ' + us(r.paymentReceived) + ' · Due ' + us(r.due);
             case 'lab': return (r.misc ? txt(r.milestone) : txt(r.sub, 'No sub-contractor')) + ' · Inspection approved ' + us(r.inspection);
