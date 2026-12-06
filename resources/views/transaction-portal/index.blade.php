@@ -219,6 +219,7 @@
 .tp .box { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; background: var(--surface-2); }
 .tp .box h4 { margin: 0; font-size: 14px; color: var(--fg); font-family: var(--font-ui); font-weight: 700; }
 .tp .box p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.tp .box ul.twins { margin: 0; padding-left: 18px; font-size: 12.5px; }
 .tp .field { display: grid; gap: 4px; }
 .tp .field label { font-size: 12px; color: var(--muted); font-weight: 600; margin: 0; }
 .tp .field input { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
@@ -307,6 +308,7 @@
                 <button type="button" data-status="overdue" aria-pressed="false">Overdue</button>
                 <button type="button" data-status="payrun" aria-pressed="false" title="Only the payables picked for a batch in this period">Batch</button>
                 <button type="button" data-status="closed" aria-pressed="false">Closed</button>
+                <button type="button" data-status="dup" aria-pressed="false" title="Only the entries with another entry of the same amount on their project">Duplicates</button>
             </div>
             <label>Finance option
                 <select id="fin">
@@ -418,6 +420,9 @@
         return n === 0 ? name + ' · this month' : name;
     }
 
+    // Duplicates: brought from every date by the server, not from the week or month on screen.
+    const dupMode = () => S.status === 'dup';
+    const allDates = () => S.all || dupMode();
     const matches = (r, q) => [r.project, r.partner, r.sub, r.finance, r.milestone, r.invoiceNo, r.file, r.payee].join(' ').toLowerCase().includes(q.toLowerCase());
     function passes(r) {
         if (S.fin && r.finance !== S.fin) return false;
@@ -427,12 +432,13 @@
         if (S.status === 'open') return r.status === 'Open';
         if (S.status === 'closed') return r.status === 'Closed';
         if (S.status === 'overdue') return isOverdue(r);
+        if (S.status === 'dup') return !!r.twin;
         // Batch narrows the payable lanes only; money coming in shows as usual.
         if (S.status === 'payrun') return B[r.b].kind === 'in' || inPayRun(r);
         return true;
     }
     function lane(b) {
-        if (S.all) {
+        if (allDates()) {
             // Search results: one list per section, newest first, no week split.
             const found = rows.filter(r => r.b === b && passes(r)).sort((x, y) => d(key(y)) - d(key(x)));
             return { inRange: found, carry: [], all: found };
@@ -445,14 +451,23 @@
         return { inRange, carry, all: carry.concat(inRange) };
     }
 
+    // A possible duplicate: another entry on the project, same way (in / out), same amount.
+    const twinText = t => [t.label, us(t.date), t.status].filter(Boolean).join(' · ');
+    const twinChip = r => r.twin
+        ? '<span class="chip warn" title="' + esc('Same amount as: ' + r.twins.map(twinText).join('; ')) + '">Same amount</span>' : '';
+    function twinBox(r) {
+        if (!r.twin) return '';
+        return '<div class="box"><h4>Possible duplicate</h4><p>This project has ' + (r.twins.length === 1 ? 'another entry' : r.twins.length + ' other entries') +
+            ' for the same ' + money(r.twins[0].amount) + ', going the same way. Check it is not the same money entered twice.</p><ul class="twins">' +
+            r.twins.map(t => '<li>' + esc(twinText(t)) + '</li>').join('') + '</ul></div>';
+    }
     function chip(r) {
         // Received, plus what helps spot a duplicate: where it came from, and a twin amount.
         // A part payment says what is still to come on its row.
         if (r.b === 'aar') return '<span class="chip ok">Received</span>' +
             (r.partOpen ? '<span class="chip part" title="Part payment: the rest is still expected">Part · ' + money(r.balance) + ' to come</span>'
                 : ((r.payments || []).length > 1 ? '<span class="chip">' + r.payments.length + ' payments</span>' : '')) +
-            (r.imported ? '<span class="chip">Imported</span>' : '') +
-            (r.twin ? '<span class="chip warn" title="Another payment on this project has the same amount">Same amount</span>' : '');
+            (r.imported ? '<span class="chip">Imported</span>' : '');
         if (r.status === 'Closed') return '<span class="chip ok">Paid' + (r.paidOn ? ' ' + us(r.paidOn) : '') + '</span>';
         // Open but part paid: the amount shown is the balance.
         const part = r.paid > 0 ? '<span class="chip part">Part paid ' + money(r.paid) + ' of ' + money(r.total) + '</span>' : '';
@@ -502,12 +517,12 @@
     const link = r => '<button type="button" class="cell-link" data-open="' + esc(r.id) + '">' + esc(r.project) + '</button>';
 
     const COLS = {
-        ear: [['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Expected Receivable Date', r => us(r.expected)], ['Amount', r => money(r.amount), 'num'], ['Status', r => chip(r) || statusChip(r)]],
-        aar: [['Sales Partner', r => txt(r.partner)], ['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Actual Received Amount', r => money(r.amount), 'num'], ['Date Received', r => us(r.received)], ['Status', statusChip]],
-        com: [['Project Name', link], ['Sales Partner', r => txt(r.partner)], ['Payment Received Date', r => us(r.paymentReceived)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r)]],
-        lab: [['Project Name', link], ['Sub-Contractor', r => txt(r.sub)], ['Inspection Approval Date', r => us(r.inspection)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r)]],
-        mat: [['Project Name', link], ['Invoice Date', r => us(r.invoiceDate)], ['Invoice Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r)]],
-        oth: [['Project Name', link], ['Payee', r => txt(r.payee)], ['Milestone', r => txt(r.milestone)], ['Date', r => us(r.date)], ['Payable Amount', r => money(r.amount), 'num'], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r)]]
+        ear: [['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Expected Receivable Date', r => us(r.expected)], ['Amount', r => money(r.amount), 'num'], ['Status', r => (chip(r) || statusChip(r)) + twinChip(r)]],
+        aar: [['Sales Partner', r => txt(r.partner)], ['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Actual Received Amount', r => money(r.amount), 'num'], ['Date Received', r => us(r.received)], ['Status', r => statusChip(r) + twinChip(r)]],
+        com: [['Project Name', link], ['Sales Partner', r => txt(r.partner)], ['Payment Received Date', r => us(r.paymentReceived)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        lab: [['Project Name', link], ['Sub-Contractor', r => txt(r.sub)], ['Inspection Approval Date', r => us(r.inspection)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        mat: [['Project Name', link], ['Invoice Date', r => us(r.invoiceDate)], ['Invoice Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        oth: [['Project Name', link], ['Payee', r => txt(r.payee)], ['Milestone', r => txt(r.milestone)], ['Date', r => us(r.date)], ['Payable Amount', r => money(r.amount), 'num'], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]]
     };
 
     // Rows that take a tick box: every payable, and Expected AR (bulk "Mark as received").
@@ -523,7 +538,7 @@
             '<button type="button" class="main" data-open="' + esc(r.id) + '">' +
             '<span class="l1"><span class="proj">' + esc(r.project) + '</span><span class="amt">' + money(r.amount) + '</span></span>' +
             '<span class="meta">' + meta(r) + '</span>' +
-            '<span class="chips">' + chip(r) + runChip(r) + (r.b !== 'aar' ? statusChip(r) : '') + '</span></button></div>';
+            '<span class="chips">' + chip(r) + runChip(r) + (r.b !== 'aar' ? statusChip(r) : '') + twinChip(r) + '</span></button></div>';
     }
 
     // The lanes are built once, so typing in a lane's search box never loses focus.
@@ -556,12 +571,17 @@
             (b === 'aar' ? '' : '<small>' + (b === 'ear' ? 'Still expected ' : 'Unpaid ') + money(open) + '</small>');
     }
 
-    const emptyText = () => !S.all ? 'Nothing in this ' + S.mode + '.'
+    const emptyText = () => !allDates() ? 'Nothing in this ' + S.mode + '.'
+        : dupMode() ? 'No possible duplicates.'
         : (S.q.length < 2 ? 'Type at least 2 letters to search.' : 'No match in any week.');
 
     function renderSearchTiles() {
         const found = SECTIONS.flatMap(b => lane(b).all), open = found.filter(r => r.status === 'Open');
-        const tiles = [
+        const tiles = dupMode() ? [
+            '<div class="tile net"><span class="k"><span class="dot acc"></span>Possible duplicates</span><span class="v">' + (found.length === 1 ? '1 entry' : found.length + ' entries') + '</span><span class="s">on ' +
+                plural(new Set(found.map(r => r.projectId)).size, 'project') + ', from every week and month' + (truncated ? ' · showing the newest ' + CFG.duplicateLimit : '') + '. Open one to see what it matches.</span></div>',
+            '<div class="tile"><span class="k"><span class="dot out"></span>Still open</span><span class="v">' + money(sum(open)) + '</span><span class="s">' + plural(open.length, 'item') + ' not yet received or paid</span></div>'
+        ] : [
             '<div class="tile net"><span class="k"><span class="dot acc"></span>All-time search</span><span class="v">' + plural(found.length, 'result') + '</span><span class="s">' +
                 (S.q.length < 2 ? 'Type at least 2 letters to search every week and month.'
                     : 'for “' + esc(S.q) + '” in every week and month' + (truncated ? ' · showing the newest ' + CFG.searchLimit + ', narrow the search to see more' : '')) + '</span></div>',
@@ -572,7 +592,7 @@
     }
 
     function renderTiles() {
-        if (S.all) { renderSearchTiles(); return; }
+        if (allDates()) { renderSearchTiles(); return; }
         const has = b => SECTIONS.includes(b);
         const L = {}; SECTIONS.forEach(b => L[b] = lane(b));
         const openOf = b => has(b) ? L[b].all.filter(r => r.status === 'Open') : [];
@@ -685,9 +705,10 @@
 
     function render() {
         const [s, e] = range();
-        $('dates').textContent = S.all ? 'All time' : us(s) + ' – ' + us(e);
-        $('rel').textContent = S.all ? 'Search results from every week and month · clear the search to go back' : relLabel();
-        $('export').disabled = S.all;
+        $('dates').textContent = allDates() ? 'All time' : us(s) + ' – ' + us(e);
+        $('rel').textContent = dupMode() ? 'Possible duplicates from every week and month · choose All to go back'
+            : S.all ? 'Search results from every week and month · clear the search to go back' : relLabel();
+        $('export').disabled = allDates();
         if (!SECTIONS.length || !loaded) return;
         renderTiles();
         if (S.view === 'board') SECTIONS.forEach(renderLane); else renderTable();
@@ -704,8 +725,8 @@
         if (S.all && S.q.length < 2) { rows = []; truncated = false; loaded = true; render(); return; }
         $('board').classList.add('loading'); $('table-wrap').classList.add('loading');
         try {
-            const url = S.all
-                ? CFG.searchUrl + '?q=' + encodeURIComponent(S.q)
+            const url = dupMode() ? CFG.duplicatesUrl
+                : S.all ? CFG.searchUrl + '?q=' + encodeURIComponent(S.q)
                 : CFG.dataUrl + '?start=' + iso(s) + '&end=' + iso(e);
             const res = await fetch(url, { headers: { Accept: 'application/json' } });
             if (!res.ok) throw new Error(res.status);
@@ -745,7 +766,7 @@
         // A finance milestone: what released it to Expected AR, and when its email went.
         if (r.emailTrigger) fields.push('<dt>Email Trigger</dt><dd>' + esc(r.emailTrigger) + (r.emailTriggerDate ? ' · ' + us(r.emailTriggerDate) : '') + '</dd>');
         if (r.emailSent) fields.push('<dt>Email Sent</dt><dd>' + us(r.emailSent) + '</dd>');
-        let extra = paymentsBox(r);
+        let extra = twinBox(r) + paymentsBox(r);
         // Less than the balance is a part payment: the row stays open for the rest,
         // unless it is ticked as the last one (closed short).
         const lastBox = '<label class="check"><input type="checkbox" id="st-final"> <span>This is the last payment: close it even if it is less than the balance</span></label>';
@@ -772,7 +793,7 @@
             (r.projectUrl ? '<a class="tp-btn" href="' + esc(r.projectUrl) + '" target="_blank" rel="noopener">Open project</a>' : '');
         $('drawer').innerHTML =
             '<div class="d-head"><div class="d-top"><span class="eyebrow"><span class="dot ' + info.kind + '"></span>' + info.title + '</span><button type="button" class="icon-btn" data-act="close" aria-label="Close details">×</button></div>' +
-            '<h3>' + esc(r.project) + '</h3><div class="d-amt">' + money(r.amount) + '</div><div class="chips">' + chip(r) + statusChip(r) + '</div></div>' +
+            '<h3>' + esc(r.project) + '</h3><div class="d-amt">' + money(r.amount) + '</div><div class="chips">' + chip(r) + statusChip(r) + twinChip(r) + '</div></div>' +
             '<div class="d-body"><dl>' + fields.join('') + '</dl>' + extra + '</div><div class="d-foot">' + actions + '</div>';
     }
     function openDrawer(id) {
@@ -989,6 +1010,13 @@
         $('q').value = '';
     }
 
+    // Back to the period from the Duplicates filter (choosing a week, a month or today).
+    function leaveDuplicates() {
+        if (!dupMode()) return;
+        S.status = 'all'; S.sel.clear();
+        pressed('[data-status]', document.querySelector('#tp [data-status="all"]'));
+    }
+
     // Put payables in the batch for `date`, or take them out (date null).
     async function payRun(ids, date, button) {
         if (button) button.disabled = true;
@@ -1017,14 +1045,22 @@
         // Choosing a period leaves the all-time search and goes back to that week or month.
         if (t.id === 'prev' || t.id === 'next') {
             const n = t.id === 'prev' ? -1 : 1;
-            if (S.all) leaveAllTime();
+            if (allDates()) { leaveAllTime(); leaveDuplicates(); }
             else S.anchor = S.mode === 'week' ? addDays(S.anchor, 7 * n) : new Date(S.anchor.getFullYear(), S.anchor.getMonth() + n, 1);
             load(); return;
         }
-        if (t.id === 'today') { leaveAllTime(); S.anchor = new Date(TODAY); load(); return; }
-        if (t.dataset.mode) { leaveAllTime(); S.mode = t.dataset.mode; pressed('[data-mode]', t); load(); return; }
+        if (t.id === 'today') { leaveAllTime(); leaveDuplicates(); S.anchor = new Date(TODAY); load(); return; }
+        if (t.dataset.mode) { leaveAllTime(); leaveDuplicates(); S.mode = t.dataset.mode; pressed('[data-mode]', t); load(); return; }
         if (t.dataset.view) { S.view = t.dataset.view; pressed('[data-view]', t); render(); return; }
-        if (t.dataset.status) { S.status = t.dataset.status; pressed('[data-status]', t); render(); return; }
+        if (t.dataset.status) {
+            // Duplicates loads every date from the server; leaving it goes back to the period.
+            const wasDup = dupMode();
+            S.status = t.dataset.status; pressed('[data-status]', t);
+            if (dupMode()) { leaveAllTime(); S.sel.clear(); load(); }
+            else if (wasDup) { S.sel.clear(); load(); }
+            else render();
+            return;
+        }
         if (t.dataset.tab) { S.tab = t.dataset.tab; render(); return; }
         if (t.id === 'export') { const [s, en] = range(); window.location.href = CFG.exportUrl + '?start=' + iso(s) + '&end=' + iso(en); return; }
         if (t.id === 'bulk-clear') { S.sel.clear(); render(); return; }
@@ -1085,7 +1121,9 @@
         const t = e.target;
         if (t.id === 'q') {
             // Two letters or more search every date; fewer (or a cleared box) is the period shown.
+            // Under Duplicates the box narrows the duplicates found instead.
             S.q = t.value.trim();
+            if (dupMode()) { render(); return; }
             const wasAll = S.all;
             S.all = S.q.length >= 2;
             clearTimeout(searchTimer);

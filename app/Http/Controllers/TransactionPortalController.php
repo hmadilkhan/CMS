@@ -55,6 +55,8 @@ class TransactionPortalController extends Controller
                 'payRunUrl' => route('transaction-portal.pay-run'),
                 'searchUrl' => route('transaction-portal.search'),
                 'searchLimit' => TransactionPortalService::SEARCH_LIMIT,
+                'duplicatesUrl' => route('transaction-portal.duplicates'),
+                'duplicateLimit' => TransactionPortalService::DUPLICATE_LIMIT,
                 'exportUrl' => route('transaction-portal.export'),
                 'deleteUrl' => route('transaction-portal.delete-received'),
                 // Received payments (Actual AR) can be ticked and deleted only with both permissions.
@@ -174,6 +176,12 @@ class TransactionPortalController extends Controller
                 'due' => $commission->due_date ? Carbon::parse($commission->due_date)->toDateString() : null,
             ] : null,
         ]);
+    }
+
+    /** The Duplicates filter: every possible duplicate, of any date, newest first. */
+    public function duplicates(Request $request)
+    {
+        return response()->json($this->portal->duplicates($request->user()));
     }
 
     /** The "All time" search: matching rows of every period, newest first. */
@@ -383,7 +391,8 @@ class TransactionPortalController extends Controller
             $out = fopen('php://output', 'w');
             // Payee last, so the columns people already use keep their place.
             // Full Amount / Paid So Far last too: an open row's Amount is its balance once part paid.
-            fputcsv($out, ['Section', 'Project Name', 'Finance Option', 'Sales Partner', 'Sub-Contractor', 'Date', 'Due Date', 'Amount', 'Status', 'Received / Paid On', 'Batch', 'Payee', 'Full Amount', 'Paid So Far']);
+            // Same Amount (a possible duplicate) last as well.
+            fputcsv($out, ['Section', 'Project Name', 'Finance Option', 'Sales Partner', 'Sub-Contractor', 'Date', 'Due Date', 'Amount', 'Status', 'Received / Paid On', 'Batch', 'Payee', 'Full Amount', 'Paid So Far', 'Same Amount']);
 
             foreach ($rows as $r) {
                 fputcsv($out, array_map($safe, [
@@ -401,6 +410,7 @@ class TransactionPortalController extends Controller
                     $r['payee'] ?? '',
                     isset($r['total']) ? number_format((float) $r['total'], 2, '.', '') : '',
                     isset($r['paid']) ? number_format((float) $r['paid'], 2, '.', '') : '',
+                    ! empty($r['twin']) ? 'Yes' : '',
                 ]));
             }
 

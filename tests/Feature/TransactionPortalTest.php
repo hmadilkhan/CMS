@@ -588,6 +588,133 @@ class TransactionPortalTest extends TestCase
         $this->assertNotSoftDeleted($handEntered);
     }
 
+    /** Marks a transaction as raised by a finance milestone, the way FinanceMilestoneService records it. */
+    private function raisedByMilestone(AccountTransaction $transaction, string $key): void
+    {
+        $option = \App\Models\FinanceOption::firstOrCreate(['name' => 'Wheelhouse Credit Union'], ['loan_id' => 0, 'holdback' => 0, 'dollar_watt_value' => 0, 'pto_restriction' => 0, 'no_of_days' => 0]);
+        $milestone = $option->milestones()->create(['key' => $key, 'label' => $transaction->milestone, 'trigger_type' => 'project_created', 'amount_type' => 'percent', 'amount_value' => 25, 'sort_order' => 1]);
+
+        DB::table('project_finance_milestone_events')->insert([
+            'project_id' => $transaction->project_id,
+            'finance_option_milestone_id' => $milestone->id,
+            'key' => $key,
+            'amount' => abs((float) $transaction->amount),
+            'account_transaction_id' => $transaction->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    public function test_entries_of_the_same_amount_on_a_project_are_flagged_as_possible_duplicates(): void
+    {
+        $project = $this->project();
+        $other = $this->project('Paul Wilhite');
+
+        // Two milestones the system raised for the same amount (Wheelhouse's 25% + 25%): the plan, not a duplicate.
+        $solar = $this->transaction($project, ['milestone' => 'Solar Install Date', 'amount' => 2500]);
+        $inspection = $this->transaction($project, ['milestone' => 'Inspection Approval Date', 'amount' => 2500, 'transaction_date' => '2026-11-05']);
+        $this->raisedByMilestone($solar, 'solar_install');
+        $this->raisedByMilestone($inspection, 'inspection_approval');
+
+        // A system Deal Review and a hand-entered Deposit under another payee: a duplicate, both ways.
+        $dealReview = $this->transaction($project, ['milestone' => 'Deal Review', 'amount' => 1000]);
+        $this->raisedByMilestone($dealReview, 'deal_review');
+        $deposit = $this->transaction($project, ['milestone' => 'Deposit', 'payee' => 'wheelhouse', 'amount' => 1000, 'transaction_details' => 'Imported from sheet.xlsx']);
+
+        // Money out for the same figure is not a twin of money in.
+        $this->transaction($project, ['payee' => 'supplier', 'milestone' => 'Racking', 'amount' => -1000]);
+        // Nor is the same amount on another project.
+        $elsewhere = $this->transaction($other, ['amount' => 1000]);
+
+        // A hand-entered payable twins a material invoice entered weeks earlier (outside the week shown).
+        $this->invoice($project, 'material', 4200, '2026-08-01');
+        $payable = $this->transaction($project, ['payee' => 'supplier', 'milestone' => 'Material', 'amount' => -4200]);
+
+        // A held finance milestone (not expected yet) still catches the hand entry made for the same money.
+        $held = $this->transaction($project, ['milestone' => 'Material Delivery', 'amount' => 7000, 'awaiting_email_trigger' => true]);
+        $this->raisedByMilestone($held, 'permit_approval');
+        $handEntry = $this->transaction($project, ['milestone' => 'Material payment', 'amount' => 7000]);
+
+        $rows = $this->rows($this->finance());
+
+        $this->assertFalse($rows['t'.$solar->id]['twin']);
+        $this->assertFalse($rows['t'.$inspection->id]['twin']);
+        $this->assertTrue($rows['t'.$dealReview->id]['twin']);
+        $this->assertTrue($rows['t'.$deposit->id]['twin']);
+        $this->assertSame(['Deal Review'], array_column($rows['t'.$deposit->id]['twins'], 'label'));
+        $this->assertFalse($rows['t'.$elsewhere->id]['twin']);
+        $this->assertTrue($rows['t'.$payable->id]['twin']);
+        $this->assertSame([['label' => 'Material invoice', 'date' => '2026-08-01', 'amount' => 4200, 'status' => 'Open']], $rows['t'.$payable->id]['twins']);
+        $this->assertTrue($rows['t'.$handEntry->id]['twin']);
+        $this->assertSame('Not expected yet', $rows['t'.$handEntry->id]['twins'][0]['status']);
+
+        // Search carries the same hint.
+        $found = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.search', ['q' => 'Deposit']))->json('rows'))->keyBy('id');
+        $this->assertTrue($found['t'.$deposit->id]['twin']);
+
+        // And the CSV says it, in its last column.
+        $csv = $this->actingAs($this->finance())->get(route('transaction-portal.export', $this->week()))->streamedContent();
+        $this->assertStringContainsString(',"Same Amount"', $csv);
+        $this->assertStringContainsString(",Yes\n", $csv);
+
+        // With the copy gone, nothing is left to twin with.
+        $deposit->delete();
+        $this->assertFalse($this->rows($this->finance())['t'.$dealReview->id]['twin']);
+    }
+
+    public function test_the_duplicates_filter_finds_duplicates_from_every_date(): void
+    {
+        $project = $this->project();
+        $other = $this->project('Paul Wilhite');
+
+        // Both copies months before the week on screen: the board's week would show neither.
+        $handEntered = $this->transaction($project, ['milestone' => 'Permit Approval Date', 'amount' => 16500, 'transaction_date' => '2026-06-02', 'status' => 'Closed', 'settled_amount' => 16500, 'settled_date' => '2026-06-05']);
+        $imported = $this->transaction($project, ['milestone' => 'Permit', 'amount' => 16500, 'transaction_date' => '2026-07-14', 'transaction_details' => 'Imported from sheet.xlsx', 'status' => 'Closed', 'settled_amount' => 16500, 'settled_date' => '2026-07-14']);
+        // A labor payable keyed by hand, beside the one the system raised for the invoice, far apart.
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'milestone' => 'Labor Payable', 'amount' => -3875, 'transaction_date' => '2026-05-01']);
+        $laborInvoice = $this->invoice($project, 'labor', 3875, '2026-12-20');
+        $systemLabor = $this->transaction($project, ['payee' => 'sub_contractor', 'milestone' => 'Full Payment - Invoice', 'amount' => -3875, 'transaction_date' => '2026-12-20', 'project_invoice_detail_id' => $laborInvoice->id]);
+
+        // Not duplicates: two system milestones of one figure, and one amount on two projects.
+        $solar = $this->transaction($other, ['milestone' => 'Solar Install Date', 'amount' => 2500]);
+        $inspection = $this->transaction($other, ['milestone' => 'Inspection Approval Date', 'amount' => 2500]);
+        $this->raisedByMilestone($solar, 'solar_install');
+        $this->raisedByMilestone($inspection, 'inspection_approval');
+        $this->transaction($other, ['amount' => 16500]);
+
+        // A held milestone has no row of its own; the hand entry it twins with does.
+        $held = $this->transaction($other, ['milestone' => 'Material Delivery', 'amount' => 7000, 'awaiting_email_trigger' => true]);
+        $this->raisedByMilestone($held, 'permit_approval');
+        $handEntry = $this->transaction($other, ['milestone' => 'Material payment', 'amount' => 7000, 'transaction_date' => '2026-09-01']);
+
+        $this->assertFalse($this->rows($this->finance())->has('t'.$handEntered->id), 'The week on screen does not hold them.');
+
+        $found = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.duplicates'))->assertOk()->json('rows'));
+
+        $this->assertEqualsCanonicalizing(
+            ['aar:t'.$handEntered->id, 'aar:t'.$imported->id, 'lab:t'.$labor->id, 'lab:t'.$systemLabor->id, 'ear:t'.$handEntry->id],
+            $found->map(fn ($r) => $r['b'].':'.$r['id'])->all()
+        );
+        $this->assertTrue($found->every(fn ($r) => $r['twin']));
+        $this->assertSame('Permit', $found->firstWhere('id', 't'.$handEntered->id)['twins'][0]['label']);
+
+        // The Funding Manager compares only open money in that is expected: the
+        // received pair, the payables and the held milestone are not hers to see.
+        $this->assertSame([], $this->actingAs($this->fundingManager())->getJson(route('transaction-portal.duplicates'))->assertOk()->json('rows'));
+    }
+
+    public function test_the_funding_manager_is_compared_only_with_open_money_in(): void
+    {
+        $project = $this->project();
+        $expected = $this->transaction($project, ['amount' => 1500]);
+        // Received already, and a payable: neither is the Funding Manager's to see.
+        $this->transaction($project, ['amount' => 1500, 'status' => 'Closed', 'settled_amount' => 1500, 'settled_date' => '2026-11-02']);
+        $this->transaction($project, ['payee' => 'supplier', 'amount' => -1500]);
+
+        $this->assertFalse($this->rows($this->fundingManager())['t'.$expected->id]['twin']);
+        $this->assertTrue($this->rows($this->finance())['t'.$expected->id]['twin']);
+    }
+
     public function test_payables_to_every_other_payee_go_to_other_payables(): void
     {
         $project = $this->project();

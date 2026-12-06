@@ -65,6 +65,9 @@ class TransactionPortalService
     /** The most rows an all-time search returns. */
     public const SEARCH_LIMIT = 200;
 
+    /** The most rows the Duplicates filter brings back. */
+    public const DUPLICATE_LIMIT = 500;
+
     private const RELATIONS = [
         'project.customer.finances.finance',
         'project.customer.salespartner',
@@ -177,7 +180,7 @@ class TransactionPortalService
                 ->map(fn ($t) => $this->otherRow($t));
         }
 
-        return collect($rows)->flatten(1)->values()->all();
+        return $this->withDuplicateHints($user, collect($rows)->flatten(1)->values())->all();
     }
 
     /** A week or month whose last day is before today: its payables show only what was paid in it. */
@@ -307,7 +310,23 @@ class TransactionPortalService
             ->limit(self::SEARCH_LIMIT + 1)
             ->get();
 
-        $rows = $transactions
+        $rows = $this->withDuplicateHints($user, $this->withReceivedHints(
+            $this->rowsOf($transactions, $invoices, $canExpected, $canOther)
+        ));
+
+        return [
+            'rows' => $rows->take(self::SEARCH_LIMIT)->all(),
+            'truncated' => $rows->count() > self::SEARCH_LIMIT,
+        ];
+    }
+
+    /**
+     * The rows of transactions and material invoices loaded from any date
+     * (search, duplicates), each in its lane, newest first.
+     */
+    private function rowsOf($transactions, $invoices, bool $canExpected, bool $canOther)
+    {
+        return $transactions
             ->flatMap(function ($t) use ($canExpected, $canOther) {
                 if ((float) $t->amount <= 0) {
                     return [match ($this->sectionOf($t)) {
@@ -325,12 +344,6 @@ class TransactionPortalService
             ->concat($invoices->map(fn ($i) => $this->materialRow($i)))
             ->sortByDesc(fn ($r) => $this->placedOn($r))
             ->values();
-        $rows = $this->withReceivedHints($rows);
-
-        return [
-            'rows' => $rows->take(self::SEARCH_LIMIT)->all(),
-            'truncated' => $rows->count() > self::SEARCH_LIMIT,
-        ];
     }
 
     /** A project whose name, code, customer, partner, sub-contractor or finance option matches. */
@@ -594,9 +607,9 @@ class TransactionPortalService
      * Hints on Actual AR rows, for spotting duplicates and what deleting one
      * leaves behind:
      *   imported         came from a spreadsheet import;
-     *   twin             another payment on the project has the same amount;
      *   commissionAfter  the sales partner's commission was raised on or after
      *                    this payment was received (deleting it does not undo that).
+     * The "same amount" hint is withDuplicateHints(), on every lane.
      */
     private function withReceivedHints($rows)
     {
@@ -609,14 +622,6 @@ class TransactionPortalService
 
         $projectIds = $received->pluck('projectId')->filter()->unique()->values()->all();
 
-        $twins = AccountTransaction::whereIn('project_id', $projectIds)
-            ->where('amount', '>', 0)
-            ->selectRaw('project_id, ROUND(amount, 2) as rounded, COUNT(*) as copies')
-            ->groupBy('project_id', DB::raw('ROUND(amount, 2)'))
-            ->get()
-            ->filter(fn ($g) => (int) $g->copies > 1)
-            ->mapWithKeys(fn ($g) => [$g->project_id.'|'.number_format((float) $g->rounded, 2, '.', '') => true]);
-
         $lastCommission = AccountTransaction::whereIn('project_id', $projectIds)
             ->where('payee', 'sales_partner')
             ->where('amount', '<', 0)
@@ -624,20 +629,185 @@ class TransactionPortalService
             ->groupBy('project_id')
             ->pluck('last', 'project_id');
 
-        return $rows->map(function ($r) use ($twins, $lastCommission) {
+        return $rows->map(function ($r) use ($lastCommission) {
             if ($r['b'] !== 'aar') {
                 return $r;
             }
 
-            // A miscellaneous payment has no project: no twin to compare with, no commission.
+            // A miscellaneous payment has no project: no commission.
             $last = $r['projectId'] ? ($lastCommission[$r['projectId']] ?? null) : null;
 
             return $r + [
                 'imported' => str_starts_with((string) $r['details'], 'Imported from'),
-                'twin' => $r['projectId'] !== null && isset($twins[$r['projectId'].'|'.number_format((float) $r['expectedAmount'], 2, '.', '')]),
                 'commissionAfter' => $last !== null && $r['received'] !== null && $this->date($last) >= $r['received'],
             ];
         });
+    }
+
+    /**
+     * Possible duplicates, on every lane: `twin` is true when another live
+     * entry on the same project goes the same way (both money in, or both
+     * money out) for the same amount, whatever its payee, milestone or date;
+     * `twins` lists those entries for the drawer.
+     *
+     * Two entries that the system raised itself (a finance milestone, or the
+     * Labor Payable of an invoice) are never twins of each other: the system
+     * raises each one once, so equal amounts there are the plan - e.g.
+     * Wheelhouse's Solar Install and Inspection rows are both 25%. A pair
+     * where at least one was keyed in or imported is.
+     *
+     * Entries are compared whole (the record's own amount, not a part
+     * payment), across all dates, held finance milestones included - a hand
+     * entry for money the system already raises is the duplicate to catch.
+     * Only what the user's sections cover is compared: a Funding Manager
+     * (Expected AR alone) is compared only with open money in.
+     */
+    private function withDuplicateHints(User $user, $rows)
+    {
+        $rows = collect($rows);
+        $projectIds = $rows->pluck('projectId')->filter()->unique()->values()->all();
+        $twins = $projectIds === [] ? collect() : $this->twinsByKey($this->duplicateEntries($user, $projectIds));
+
+        return $rows->map(function ($r) use ($twins) {
+            $list = $r['projectId'] ? ($twins[$this->recordKey($r)] ?? []) : [];
+
+            return $r + ['twin' => $list !== [], 'twins' => $list];
+        });
+    }
+
+    /**
+     * The Duplicates filter: every row, of any date, whose entry has a twin
+     * (see withDuplicateHints()), in the lanes the user may see, newest
+     * first. Not tied to the week or month on screen - a duplicate is found
+     * wherever on the project it sits.
+     */
+    public function duplicates(User $user): array
+    {
+        $sections = $this->sections($user);
+        $canExpected = in_array('ear', $sections, true);
+        $canOther = in_array('aar', $sections, true);
+
+        if (! $canExpected && ! $canOther) {
+            return ['rows' => [], 'truncated' => false];
+        }
+
+        $keys = $this->twinsByKey($this->duplicateEntries($user))->keys();
+        $ids = fn (string $prefix) => $keys->filter(fn ($k) => str_starts_with($k, $prefix))->map(fn ($k) => (int) substr($k, 1))->values()->all();
+
+        $transactions = $this->transactions($user)->with('invoice')->whereIn('account_transactions.id', $ids('t'))->get();
+        $invoices = ! $canOther ? collect() : ProjectInvoiceDetail::query()
+            ->with(self::RELATIONS)
+            ->whereIn('id', $ids('i'))
+            ->get();
+
+        // A held finance milestone has no row of its own: its twin carries it.
+        $rows = $this->withDuplicateHints($user, $this->withReceivedHints(
+            $this->rowsOf($transactions, $invoices, $canExpected, $canOther)
+        ))->where('twin', true)->values();
+
+        return [
+            'rows' => $rows->take(self::DUPLICATE_LIMIT)->all(),
+            'truncated' => $rows->count() > self::DUPLICATE_LIMIT,
+        ];
+    }
+
+    /** The entry a row shows: an Actual AR payment points at its transaction. */
+    private function recordKey(array $r): string
+    {
+        return $r['b'] === 'mat' ? $r['id'] : 't'.($r['transactionId'] ?? substr($r['id'], 1));
+    }
+
+    /**
+     * Every live entry the duplicate check compares, on `$projectIds` (null:
+     * every live project), within what the user's sections cover.
+     */
+    private function duplicateEntries(User $user, ?array $projectIds = null)
+    {
+        $everything = in_array('aar', $this->sections($user), true);
+
+        $raisedByMilestone = DB::table('project_finance_milestone_events')
+            ->when($projectIds !== null, fn ($q) => $q->whereIn('project_id', $projectIds))
+            ->whereNotNull('account_transaction_id')
+            ->pluck('account_transaction_id')
+            ->flip();
+
+        // Supplier rows logged for material invoice payments are the invoice's
+        // own money, not an entry of their own (the portal never lists them).
+        $entries = $this->onLiveProjectOrNone(AccountTransaction::query()->filterByRole($user))
+            ->whereNotNull('account_transactions.project_id')
+            ->when($projectIds !== null, fn ($q) => $q->whereIn('account_transactions.project_id', $projectIds))
+            ->whereNull('account_transactions.transaction_payment_id')
+            ->where('account_transactions.amount', '!=', 0)
+            ->when(! $everything, fn ($q) => $q->where('account_transactions.amount', '>', 0)
+                ->where('account_transactions.status', AccountTransaction::STATUS_OPEN)
+                ->where('account_transactions.awaiting_email_trigger', false))
+            ->get(['account_transactions.id', 'account_transactions.project_id', 'account_transactions.amount', 'account_transactions.milestone',
+                'account_transactions.payee', 'account_transactions.transaction_date', 'account_transactions.status',
+                'account_transactions.awaiting_email_trigger', 'account_transactions.project_invoice_detail_id'])
+            ->map(fn ($t) => [
+                'key' => 't'.$t->id,
+                'project' => $t->project_id,
+                'way' => (float) $t->amount > 0 ? 'in' : 'out',
+                'amount' => number_format(abs((float) $t->amount), 2, '.', ''),
+                'system' => isset($raisedByMilestone[$t->id]) || $t->project_invoice_detail_id !== null,
+                'label' => trim((string) $t->milestone) !== '' ? trim((string) $t->milestone) : ($t->payee ? $t->payee_label : 'Transaction'),
+                'date' => $this->date($t->transaction_date),
+                'status' => $t->awaiting_email_trigger ? 'Not expected yet' : $t->status,
+            ]);
+
+        if (! $everything) {
+            return $entries;
+        }
+
+        return $entries->concat(ProjectInvoiceDetail::query()
+            ->where('invoice_type', 'material')
+            ->whereNotNull('project_invoice_details.project_id')
+            ->tap(fn ($q) => $this->onLiveProjectOrNone($q, 'project_invoice_details.project_id'))
+            ->when($projectIds !== null, fn ($q) => $q->whereIn('project_invoice_details.project_id', $projectIds))
+            ->where('project_invoice_details.amount', '!=', 0)
+            ->get(['project_invoice_details.id', 'project_invoice_details.project_id', 'project_invoice_details.amount',
+                'project_invoice_details.invoice_date', 'project_invoice_details.status'])
+            ->map(fn ($i) => [
+                'key' => 'i'.$i->id,
+                'project' => $i->project_id,
+                'way' => 'out',
+                'amount' => number_format(abs((float) $i->amount), 2, '.', ''),
+                'system' => false,
+                'label' => 'Material invoice',
+                'date' => $this->date($i->invoice_date),
+                'status' => $i->status,
+            ]));
+    }
+
+    /**
+     * Entry key => its twins (label, date, amount, status), for the entries
+     * that have one: same project, same way, same amount, and not both raised
+     * by the system.
+     */
+    private function twinsByKey($entries)
+    {
+        $result = [];
+
+        foreach ($entries->groupBy(fn ($e) => $e['project'].'|'.$e['way'].'|'.$e['amount']) as $group) {
+            if ($group->count() < 2) {
+                continue;
+            }
+
+            foreach ($group as $self) {
+                $twins = $group->filter(fn ($e) => $e['key'] !== $self['key'] && ! ($e['system'] && $self['system']));
+
+                if ($twins->isNotEmpty()) {
+                    $result[$self['key']] = $twins->map(fn ($e) => [
+                        'label' => $e['label'],
+                        'date' => $e['date'],
+                        'amount' => (float) $e['amount'],
+                        'status' => $e['status'],
+                    ])->values()->all();
+                }
+            }
+        }
+
+        return collect($result);
     }
 
     /** Reopen a paid row (a mistake undone): every payment on it is removed. */

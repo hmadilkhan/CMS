@@ -74,6 +74,42 @@ column and route keep the old name; only the screen says Batch.
 - Also: a **Batch** tile (to pay / paid), a Batch box in the drawer, and a
   `Batch` column in the CSV (same place as the old `Pay Run`).
 
+## Duplicates (Same amount) - every lane
+
+Since 2026-12-06 every row carries `twin` / `twins` (`withDuplicateHints()`,
+applied to the board, the search and so the CSV): **another live entry on the
+same project, going the same way (both money in, or both money out), for the
+same amount** - whatever its payee, milestone or date. The payee is ignored on
+purpose (the client's choice): the 2026-11-09 import doubled hand-entered rows
+under other names ("Permit" vs "Permit Approval Date"), and a system Deal Review
+($1000, customer) was doubled by an imported "Deposit".
+
+- **Two entries the system raised itself are never twins** - a finance
+  milestone (linked from `project_finance_milestone_events`) or an invoice's
+  Labor Payable (`project_invoice_detail_id`). The system raises each once, so
+  equal amounts there are the plan (Wheelhouse's Solar Install and Inspection
+  rows are both 25%). A pair where at least one was keyed in or imported is a
+  twin.
+- Compared whole: the record's own amount, not a part payment; across ALL
+  dates (a twin outside the week shown still counts - the drawer names it);
+  finance milestones still held for their Email Trigger included (shown as
+  "Not expected yet"), since a hand entry for money the system already raises
+  is the duplicate to catch. Material invoices count as money out; the Supplier
+  rows logged for their payments do not (they are the invoice's own money).
+- Only what the user's sections cover is compared: a Funding Manager (Expected
+  AR alone) is compared only with open, released money in.
+- **The Duplicates filter is not tied to the week or month.** Its button
+  (Filter bar) loads `transaction-portal.duplicates`
+  (`TransactionPortalService::duplicates()`): every twinned row of ANY date, in
+  the lanes the user may see, newest first (up to `DUPLICATE_LIMIT`, 500). The
+  page then shows "All time" like the search; the search box narrows the
+  duplicates on screen instead of searching; All / another filter, a week or
+  month, Previous / Next or "Go to today" go back to the period. A held finance
+  milestone has no row of its own there - its twin carries it.
+- Elsewhere: a **Same amount** chip on the card, table and drawer (its tooltip
+  lists the twins); the drawer has a **Possible duplicate** box listing each
+  twin (label, date, status). CSV: a `Same Amount` column (Yes), last.
+
 ## Search (every date)
 
 The search box at the top **always searches every date** (since 2026-11-10;
@@ -135,12 +171,9 @@ AND `Account Transactions Edit` (`PERMISSION_DELETE`; page config `canDelete`).
 (each must resolve to `aar` - a closed positive row - under the user's own
 section permission), then soft-deletes it with an activity-log line, so it can be
 restored. To help spot duplicates, each Actual AR row carries hints
-(`withReceivedHints()`): **Imported** (details start "Imported from"), **Same
-amount** (another live positive payment on the project has the same amount -
-the 2026-11-09 import doubled hand-entered rows under other milestone names,
-e.g. "Permit" vs "Permit Approval Date", "Storage Milestone 2" vs "Storage M2"),
-and `commissionAfter` (a sales-partner commission dated on/after the payment was
-received). The confirm dialog lists the rows and, for the last case, warns that
+(`withReceivedHints()`): **Imported** (details start "Imported from") and
+`commissionAfter` (a sales-partner commission dated on/after the payment was
+received); the **Same amount** hint is on every lane now (next paragraph). The confirm dialog lists the rows and, for the last case, warns that
 deleting the payment does **not** take the commission back. The project
 page's Account Transactions form asks for the same two fields when a row is switched
 to Closed. A paid payable can be reopened, which clears both fields.

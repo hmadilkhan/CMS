@@ -145,6 +145,7 @@ Route::middleware('auth')->group(function () {
         Route::post('transaction-portal/store', [App\Http\Controllers\TransactionPortalController::class, 'store'])->name('transaction-portal.store');
         Route::post('transaction-portal/pay-run', [App\Http\Controllers\TransactionPortalController::class, 'payRun'])->name('transaction-portal.pay-run');
         Route::get('transaction-portal/search', [App\Http\Controllers\TransactionPortalController::class, 'search'])->name('transaction-portal.search');
+        Route::get('transaction-portal/duplicates', [App\Http\Controllers\TransactionPortalController::class, 'duplicates'])->name('transaction-portal.duplicates');
         Route::post('transaction-portal/delete-received', [App\Http\Controllers\TransactionPortalController::class, 'deleteReceived'])->name('transaction-portal.delete-received');
 
         // Import account transactions from a spreadsheet: upload -> preview -> import.
