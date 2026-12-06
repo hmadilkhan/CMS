@@ -102,13 +102,23 @@ under other names ("Permit" vs "Permit Approval Date"), and a system Deal Review
   (Filter bar) loads `transaction-portal.duplicates`
   (`TransactionPortalService::duplicates()`): every twinned row of ANY date, in
   the lanes the user may see, newest first (up to `DUPLICATE_LIMIT`, 500). The
-  page then shows "All time" like the search; the search box narrows the
-  duplicates on screen instead of searching; All / another filter, a week or
-  month, Previous / Next or "Go to today" go back to the period. A held finance
-  milestone has no row of its own there - its twin carries it.
-- Elsewhere: a **Same amount** chip on the card, table and drawer (its tooltip
-  lists the twins); the drawer has a **Possible duplicate** box listing each
-  twin (label, date, status). CSV: a `Same Amount` column (Yes), last.
+  page then shows "All time" like the search; All / another filter, a week or
+  month, Previous / Next or "Go to today" go back to the period.
+- **Under Duplicates the board is replaced by sets** (`#dup-view`, from the
+  response's `groups`): one box per project + way + amount, listing EVERY
+  entry that shares it - where it is (lane, or "…, once its Email Trigger
+  happens" for a held milestone), the entry and who made it ("Finance
+  milestone (system)", "Labor invoice (system)", "Imported", "Entered by
+  hand", "Invoice upload"), its date and status, and an Open button (rows
+  carry `entryKey` to find them; a held milestone has no row, so "—"). Added
+  2026-12-06 because the lanes split a pair across columns and the user could
+  not tell which entry matched which. Sets with something still open come
+  first. The search box narrows the sets by project name instead of searching.
+- On the board, a twinned card says what it matches on a line of its own
+  ("Same as Permit · Actual AR · 11/27/2026", "+ N more"), beside the **Same
+  amount** chip (table and drawer too); the drawer's **Possible duplicate** box
+  lists each twin with its lane, date, status and who made it. CSV: a
+  `Same Amount` column (Yes), last.
 
 ## Search (every date)
 

@@ -219,7 +219,34 @@
 .tp .box { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; background: var(--surface-2); }
 .tp .box h4 { margin: 0; font-size: 14px; color: var(--fg); font-family: var(--font-ui); font-weight: 700; }
 .tp .box p { margin: 0; color: var(--muted); font-size: 12.5px; }
-.tp .box ul.twins { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.tp .box ul.twins { margin: 0; padding-left: 18px; font-size: 12.5px; display: grid; gap: 4px; }
+.tp .box ul.twins small { color: var(--muted); }
+.tp .twin-line { display: block; font-size: 11.5px; font-weight: 600; color: var(--warn); }
+/* Duplicates: one box per set of look-alike entries, every entry on its own line. */
+.tp .dup-list { display: grid; gap: 12px; }
+.tp .dup-g { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.tp .dup-g header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 11px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.tp .dup-g header a { font-weight: 700; font-size: 15px; color: var(--fg); text-decoration: none; }
+.tp .dup-g header a:hover { color: var(--accent-deep); }
+.tp .dup-g header .amt { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 600; font-size: 15px; }
+.tp .dup-g header .note { color: var(--muted); font-size: 12.5px; }
+.tp .dup-g ul { list-style: none; margin: 0; padding: 0; }
+.tp .dup-e { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) 96px 150px 74px; gap: 12px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--line); }
+.tp .dup-e:first-child { border-top: 0; }
+.tp .dup-e.head { padding-block: 6px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; background: var(--surface-2); }
+.tp .dup-where { font-weight: 600; font-size: 12.5px; }
+.tp .dup-what b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.tp .dup-what small { color: var(--muted); font-size: 12px; }
+.tp .dup-when { font-family: var(--font-num); font-size: 12.5px; white-space: nowrap; }
+.tp .dup-act { text-align: right; color: var(--muted); }
+.tp .tp-btn.sm { padding: 3px 11px; font-size: 12px; }
+@media (max-width: 760px) {
+    .tp .dup-e { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+    .tp .dup-e.head { display: none; }
+    .tp .dup-where, .tp .dup-what, .tp .dup-when { grid-column: 1; }
+    .tp .dup-st, .tp .dup-act { grid-column: 2; grid-row: 1; justify-self: end; }
+    .tp .dup-act { grid-row: 2; }
+}
 .tp .field { display: grid; gap: 4px; }
 .tp .field label { font-size: 12px; color: var(--muted); font-weight: 600; margin: 0; }
 .tp .field input { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--surface); }
@@ -339,6 +366,10 @@
                 <div class="table-wrap" id="table-wrap"><table id="tbl"></table></div>
             </div>
         </section>
+
+        <section id="dup-view" hidden aria-label="Possible duplicates">
+            <div class="dup-list" id="dup-list"></div>
+        </section>
     @endif
 
     <div class="scrim" id="scrim" hidden></div>
@@ -387,6 +418,8 @@
     const S = { mode: 'week', anchor: new Date(TODAY), view: 'board', status: 'all', fin: '', q: '', laneQ: {}, carry: true, sel: new Set(), tab: SECTIONS[0], drawer: null, all: false };
     // The top search box (2+ letters) searches every date on the server; rows then hold its results.
     let truncated = false;
+    // Duplicates: sets of look-alike entries, each with every entry it holds.
+    let groups = [];
     let searchTimer;
 
     const byId = id => rows.find(r => r.id === id);
@@ -452,14 +485,41 @@
     }
 
     // A possible duplicate: another entry on the project, same way (in / out), same amount.
-    const twinText = t => [t.label, us(t.date), t.status].filter(Boolean).join(' · ');
+    const twinText = t => [t.label, t.lane, us(t.date), t.status].filter(Boolean).join(' · ');
     const twinChip = r => r.twin
         ? '<span class="chip warn" title="' + esc('Same amount as: ' + r.twins.map(twinText).join('; ')) + '">Same amount</span>' : '';
+    // On the card: what it matches, in so many words.
+    const twinLine = r => r.twin
+        ? '<span class="twin-line">Same as ' + esc([r.twins[0].label, r.twins[0].lane, us(r.twins[0].date)].join(' · ')) +
+            (r.twins.length > 1 ? ' + ' + (r.twins.length - 1) + ' more' : '') + '</span>' : '';
     function twinBox(r) {
         if (!r.twin) return '';
         return '<div class="box"><h4>Possible duplicate</h4><p>This project has ' + (r.twins.length === 1 ? 'another entry' : r.twins.length + ' other entries') +
             ' for the same ' + money(r.twins[0].amount) + ', going the same way. Check it is not the same money entered twice.</p><ul class="twins">' +
-            r.twins.map(t => '<li>' + esc(twinText(t)) + '</li>').join('') + '</ul></div>';
+            r.twins.map(t => '<li><b>' + esc(t.label) + '</b> · ' + esc(t.lane) + ' · ' + us(t.date) + ' · ' + esc(t.status) + '<br><small>' + esc(t.source) + '</small></li>').join('') + '</ul></div>';
+    }
+    function entryState(e) {
+        if (e.status === 'Closed') return '<span class="chip ok">' + (e.lane === 'Actual AR' ? 'Received' : 'Paid') + '</span>';
+        return '<span class="chip">' + esc(e.status) + '</span>';
+    }
+    function renderDuplicates() {
+        const q = S.q.toLowerCase();
+        const list = groups.filter(g => !q || g.project.toLowerCase().includes(q));
+        const head = '<li class="dup-e head" aria-hidden="true"><span>Where it is</span><span>Entry · made by</span><span>Date</span><span>Status</span><span></span></li>';
+        $('dup-list').innerHTML = list.length ? list.map(g => {
+            const entries = g.entries.map(e => {
+                const row = rows.find(r => r.entryKey === e.key);
+                return '<li class="dup-e"><span class="dup-where">' + esc(e.lane) + '</span>' +
+                    '<span class="dup-what"><b>' + esc(e.label) + '</b><small>' + esc(e.source) + '</small></span>' +
+                    '<span class="dup-when">' + us(e.date) + '</span><span class="dup-st">' + entryState(e) + '</span>' +
+                    '<span class="dup-act">' + (row ? '<button type="button" class="tp-btn sm" data-open="' + esc(row.id) + '">Open</button>'
+                        : '<span title="Not on the board until its Email Trigger happens">—</span>') + '</span></li>';
+            }).join('');
+            return '<article class="dup-g"><header><a href="' + esc(g.projectUrl) + '" target="_blank" rel="noopener">' + esc(g.project) + '</a>' +
+                '<span class="amt">' + money(g.amount) + '</span><span class="chip">' + (g.way === 'in' ? 'Money in' : 'Money out') + '</span>' +
+                '<span class="note">' + g.entries.length + ' entries for this amount: check they are not the same money twice</span></header>' +
+                '<ul>' + head + entries + '</ul></article>';
+        }).join('') : '<p class="empty">' + emptyText() + '</p>';
     }
     function chip(r) {
         // Received, plus what helps spot a duplicate: where it came from, and a twin amount.
@@ -537,7 +597,7 @@
         return '<div class="item' + (r.status === 'Open' ? '' : ' closed') + (isOverdue(r) ? ' late' : '') + '">' + pick(r) +
             '<button type="button" class="main" data-open="' + esc(r.id) + '">' +
             '<span class="l1"><span class="proj">' + esc(r.project) + '</span><span class="amt">' + money(r.amount) + '</span></span>' +
-            '<span class="meta">' + meta(r) + '</span>' +
+            '<span class="meta">' + meta(r) + '</span>' + twinLine(r) +
             '<span class="chips">' + chip(r) + runChip(r) + (r.b !== 'aar' ? statusChip(r) : '') + twinChip(r) + '</span></button></div>';
     }
 
@@ -577,9 +637,11 @@
 
     function renderSearchTiles() {
         const found = SECTIONS.flatMap(b => lane(b).all), open = found.filter(r => r.status === 'Open');
+        const sets = groups.filter(g => !S.q || g.project.toLowerCase().includes(S.q.toLowerCase()));
         const tiles = dupMode() ? [
-            '<div class="tile net"><span class="k"><span class="dot acc"></span>Possible duplicates</span><span class="v">' + (found.length === 1 ? '1 entry' : found.length + ' entries') + '</span><span class="s">on ' +
-                plural(new Set(found.map(r => r.projectId)).size, 'project') + ', from every week and month' + (truncated ? ' · showing the newest ' + CFG.duplicateLimit : '') + '. Open one to see what it matches.</span></div>',
+            '<div class="tile net"><span class="k"><span class="dot acc"></span>Possible duplicates</span><span class="v">' + plural(sets.length, 'set') + '</span><span class="s">' +
+                sets.reduce((n, g) => n + g.entries.length, 0) + ' entries on ' + plural(new Set(sets.map(g => g.projectId)).size, 'project') +
+                ', from every week and month' + (truncated ? ' · showing ' + CFG.duplicateLimit : '') + '. Each box lists the entries that share one amount.</span></div>',
             '<div class="tile"><span class="k"><span class="dot out"></span>Still open</span><span class="v">' + money(sum(open)) + '</span><span class="s">' + plural(open.length, 'item') + ' not yet received or paid</span></div>'
         ] : [
             '<div class="tile net"><span class="k"><span class="dot acc"></span>All-time search</span><span class="v">' + plural(found.length, 'result') + '</span><span class="s">' +
@@ -711,9 +773,11 @@
         $('export').disabled = allDates();
         if (!SECTIONS.length || !loaded) return;
         renderTiles();
-        if (S.view === 'board') SECTIONS.forEach(renderLane); else renderTable();
-        $('board-view').hidden = S.view !== 'board';
-        $('table-view').hidden = S.view !== 'table';
+        if (dupMode()) renderDuplicates();
+        else if (S.view === 'board') SECTIONS.forEach(renderLane); else renderTable();
+        $('board-view').hidden = dupMode() || S.view !== 'board';
+        $('table-view').hidden = dupMode() || S.view !== 'table';
+        $('dup-view').hidden = !dupMode();
         renderBulk();
         if (S.drawer) { if (byId(S.drawer)) renderDrawer(); else closeDrawer(); }
     }
@@ -733,6 +797,7 @@
             const json = await res.json();
             if (seq !== loadSeq) return;
             rows = json.rows;
+            groups = json.groups || [];
             truncated = !!json.truncated;
             S.sel.forEach(id => { const r = byId(id); if (!r || (r.status !== 'Open' && r.b !== 'aar')) S.sel.delete(id); });
         } catch (err) {

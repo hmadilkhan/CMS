@@ -644,7 +644,12 @@ class TransactionPortalTest extends TestCase
         $this->assertSame(['Deal Review'], array_column($rows['t'.$deposit->id]['twins'], 'label'));
         $this->assertFalse($rows['t'.$elsewhere->id]['twin']);
         $this->assertTrue($rows['t'.$payable->id]['twin']);
-        $this->assertSame([['label' => 'Material invoice', 'date' => '2026-08-01', 'amount' => 4200, 'status' => 'Open']], $rows['t'.$payable->id]['twins']);
+        $this->assertSame([[
+            'label' => 'Material invoice', 'lane' => 'Material Invoices Payable', 'source' => 'Invoice upload',
+            'date' => '2026-08-01', 'amount' => 4200, 'status' => 'Open',
+        ]], $rows['t'.$payable->id]['twins']);
+        // Each twin says where it sits and who made it.
+        $this->assertSame(['Deal Review', 'Expected AR', 'Finance milestone (system)'], array_values(array_intersect_key($rows['t'.$deposit->id]['twins'][0], array_flip(['label', 'lane', 'source']))));
         $this->assertTrue($rows['t'.$handEntry->id]['twin']);
         $this->assertSame('Not expected yet', $rows['t'.$handEntry->id]['twins'][0]['status']);
 
@@ -697,6 +702,21 @@ class TransactionPortalTest extends TestCase
         );
         $this->assertTrue($found->every(fn ($r) => $r['twin']));
         $this->assertSame('Permit', $found->firstWhere('id', 't'.$handEntered->id)['twins'][0]['label']);
+
+        // Grouped as sets: each lists every entry sharing the amount, held ones included,
+        // and each row points at its entry so the page can open it from the set.
+        $groups = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.duplicates'))->json('groups'));
+        $this->assertCount(3, $groups);
+        $permit = $groups->firstWhere('amount', 16500);
+        $this->assertSame(['Rito Guzman', 'in'], [$permit['project'], $permit['way']]);
+        $this->assertSame(
+            [['Permit Approval Date', 'Actual AR', 'Entered by hand'], ['Permit', 'Actual AR', 'Imported']],
+            array_map(fn ($e) => [$e['label'], $e['lane'], $e['source']], $permit['entries'])
+        );
+        $held = collect($groups->firstWhere('amount', 7000)['entries'])->firstWhere('label', 'Material Delivery');
+        $this->assertSame(['Expected AR, once its Email Trigger happens', 'Not expected yet', 'Finance milestone (system)'], [$held['lane'], $held['status'], $held['source']]);
+        $this->assertSame('t'.$handEntry->id, $found->firstWhere('id', 't'.$handEntry->id)['entryKey']);
+        $this->assertSame(['Entered by hand', 'Labor invoice (system)'], array_column($groups->firstWhere('amount', 3875)['entries'], 'source'));
 
         // The Funding Manager compares only open money in that is expected: the
         // received pair, the payables and the held milestone are not hers to see.

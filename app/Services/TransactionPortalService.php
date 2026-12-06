@@ -669,9 +669,10 @@ class TransactionPortalService
         $twins = $projectIds === [] ? collect() : $this->twinsByKey($this->duplicateEntries($user, $projectIds));
 
         return $rows->map(function ($r) use ($twins) {
-            $list = $r['projectId'] ? ($twins[$this->recordKey($r)] ?? []) : [];
+            $key = $this->recordKey($r);
+            $list = $r['projectId'] ? ($twins[$key] ?? []) : [];
 
-            return $r + ['twin' => $list !== [], 'twins' => $list];
+            return $r + ['entryKey' => $key, 'twin' => $list !== [], 'twins' => $list];
         });
     }
 
@@ -688,10 +689,20 @@ class TransactionPortalService
         $canOther = in_array('aar', $sections, true);
 
         if (! $canExpected && ! $canOther) {
-            return ['rows' => [], 'truncated' => false];
+            return ['rows' => [], 'groups' => [], 'truncated' => false];
         }
 
-        $keys = $this->twinsByKey($this->duplicateEntries($user))->keys();
+        // Each group is one set of look-alike entries: the ones still to act on
+        // (something open) first, then the newest.
+        $all = $this->duplicateGroups($this->duplicateEntries($user))
+            ->sortByDesc(fn ($g) => [
+                $g->contains(fn ($e) => $e['status'] === AccountTransaction::STATUS_OPEN) ? 1 : 0,
+                $g->max('date'),
+            ])
+            ->values();
+        $groups = $all->take(self::DUPLICATE_LIMIT);
+
+        $keys = $groups->flatten(1)->pluck('key');
         $ids = fn (string $prefix) => $keys->filter(fn ($k) => str_starts_with($k, $prefix))->map(fn ($k) => (int) substr($k, 1))->values()->all();
 
         $transactions = $this->transactions($user)->with('invoice')->whereIn('account_transactions.id', $ids('t'))->get();
@@ -700,14 +711,28 @@ class TransactionPortalService
             ->whereIn('id', $ids('i'))
             ->get();
 
-        // A held finance milestone has no row of its own: its twin carries it.
+        // A held finance milestone has no row of its own: its group still lists it.
         $rows = $this->withDuplicateHints($user, $this->withReceivedHints(
             $this->rowsOf($transactions, $invoices, $canExpected, $canOther)
         ))->where('twin', true)->values();
 
+        $projects = Project::whereIn('id', $groups->map(fn ($g) => $g->first()['project'])->unique()->values())->pluck('project_name', 'id');
+
         return [
-            'rows' => $rows->take(self::DUPLICATE_LIMIT)->all(),
-            'truncated' => $rows->count() > self::DUPLICATE_LIMIT,
+            'rows' => $rows->all(),
+            'groups' => $groups->map(function ($g) use ($projects) {
+                $first = $g->first();
+
+                return [
+                    'projectId' => $first['project'],
+                    'project' => $projects[$first['project']] ?? '',
+                    'projectUrl' => route('projects.show', $first['project']),
+                    'way' => $first['way'],
+                    'amount' => (float) $first['amount'],
+                    'entries' => $g->sortBy('date')->map(fn ($e) => $this->entryFields($e) + ['key' => $e['key']])->values()->all(),
+                ];
+            })->all(),
+            'truncated' => $all->count() > self::DUPLICATE_LIMIT,
         ];
     }
 
@@ -743,17 +768,30 @@ class TransactionPortalService
                 ->where('account_transactions.awaiting_email_trigger', false))
             ->get(['account_transactions.id', 'account_transactions.project_id', 'account_transactions.amount', 'account_transactions.milestone',
                 'account_transactions.payee', 'account_transactions.transaction_date', 'account_transactions.status',
-                'account_transactions.awaiting_email_trigger', 'account_transactions.project_invoice_detail_id'])
-            ->map(fn ($t) => [
-                'key' => 't'.$t->id,
-                'project' => $t->project_id,
-                'way' => (float) $t->amount > 0 ? 'in' : 'out',
-                'amount' => number_format(abs((float) $t->amount), 2, '.', ''),
-                'system' => isset($raisedByMilestone[$t->id]) || $t->project_invoice_detail_id !== null,
-                'label' => trim((string) $t->milestone) !== '' ? trim((string) $t->milestone) : ($t->payee ? $t->payee_label : 'Transaction'),
-                'date' => $this->date($t->transaction_date),
-                'status' => $t->awaiting_email_trigger ? 'Not expected yet' : $t->status,
-            ]);
+                'account_transactions.awaiting_email_trigger', 'account_transactions.project_invoice_detail_id',
+                'account_transactions.transaction_details'])
+            ->map(function ($t) use ($raisedByMilestone) {
+                $way = (float) $t->amount > 0 ? 'in' : 'out';
+                $held = (bool) $t->awaiting_email_trigger;
+
+                return [
+                    'key' => 't'.$t->id,
+                    'project' => $t->project_id,
+                    'way' => $way,
+                    'amount' => number_format(abs((float) $t->amount), 2, '.', ''),
+                    'system' => isset($raisedByMilestone[$t->id]) || $t->project_invoice_detail_id !== null,
+                    'label' => trim((string) $t->milestone) !== '' ? trim((string) $t->milestone) : ($t->payee ? $t->payee_label : 'Transaction'),
+                    'lane' => $this->entryLane($way, $t->payee, $t->status, $held),
+                    'source' => match (true) {
+                        isset($raisedByMilestone[$t->id]) => 'Finance milestone (system)',
+                        $t->project_invoice_detail_id !== null => 'Labor invoice (system)',
+                        str_starts_with((string) $t->transaction_details, 'Imported from') => 'Imported',
+                        default => 'Entered by hand',
+                    },
+                    'date' => $this->date($t->transaction_date),
+                    'status' => $held ? 'Not expected yet' : $t->status,
+                ];
+            });
 
         if (! $everything) {
             return $entries;
@@ -774,40 +812,72 @@ class TransactionPortalService
                 'amount' => number_format(abs((float) $i->amount), 2, '.', ''),
                 'system' => false,
                 'label' => 'Material invoice',
+                'lane' => 'Material Invoices Payable',
+                'source' => 'Invoice upload',
                 'date' => $this->date($i->invoice_date),
                 'status' => $i->status,
             ]));
     }
 
     /**
-     * Entry key => its twins (label, date, amount, status), for the entries
-     * that have one: same project, same way, same amount, and not both raised
-     * by the system.
+     * Sets of look-alike entries: same project, same way, same amount, two or
+     * more of them, at least one keyed in or imported (entries the system
+     * raised itself are never duplicates of each other).
      */
+    private function duplicateGroups($entries)
+    {
+        return $entries->groupBy(fn ($e) => $e['project'].'|'.$e['way'].'|'.$e['amount'])
+            ->filter(fn ($g) => $g->count() > 1 && $g->contains(fn ($e) => ! $e['system']))
+            ->map(fn ($g) => $g->values())
+            ->values();
+    }
+
+    /** Entry key => what it looks like (entryFields) for each of its twins. */
     private function twinsByKey($entries)
     {
         $result = [];
 
-        foreach ($entries->groupBy(fn ($e) => $e['project'].'|'.$e['way'].'|'.$e['amount']) as $group) {
-            if ($group->count() < 2) {
-                continue;
-            }
-
+        foreach ($this->duplicateGroups($entries) as $group) {
             foreach ($group as $self) {
                 $twins = $group->filter(fn ($e) => $e['key'] !== $self['key'] && ! ($e['system'] && $self['system']));
 
                 if ($twins->isNotEmpty()) {
-                    $result[$self['key']] = $twins->map(fn ($e) => [
-                        'label' => $e['label'],
-                        'date' => $e['date'],
-                        'amount' => (float) $e['amount'],
-                        'status' => $e['status'],
-                    ])->values()->all();
+                    $result[$self['key']] = $twins->map(fn ($e) => $this->entryFields($e))->values()->all();
                 }
             }
         }
 
         return collect($result);
+    }
+
+    /** An entry as the page names it: what, where, when, and who made it. */
+    private function entryFields(array $e): array
+    {
+        return [
+            'label' => $e['label'],
+            'lane' => $e['lane'],
+            'source' => $e['source'],
+            'date' => $e['date'],
+            'amount' => (float) $e['amount'],
+            'status' => $e['status'],
+        ];
+    }
+
+    /** The portal lane an entry sits in (or will, once its Email Trigger happens). */
+    private function entryLane(string $way, ?string $payee, ?string $status, bool $held): string
+    {
+        if ($way === 'in') {
+            return $held ? 'Expected AR, once its Email Trigger happens'
+                : ($status === AccountTransaction::STATUS_OPEN ? 'Expected AR' : 'Actual AR');
+        }
+
+        $lane = match ($payee) {
+            'sales_partner' => 'Commission Payable',
+            'sub_contractor' => 'Labor Payable',
+            default => 'Other Payables',
+        };
+
+        return $held ? $lane.', once its Email Trigger happens' : $lane;
     }
 
     /** Reopen a paid row (a mistake undone): every payment on it is removed. */
