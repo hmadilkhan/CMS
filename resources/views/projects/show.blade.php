@@ -2940,9 +2940,9 @@
                                                     <div class="col-lg-8 col-md-12 mb-3 sample-notes-column">
                                                         @livewire('project.notes-section', ['projectId' => $project->id, 'taskId' => $task->id, 'departmentId' => $department->id, 'projectDepartmentId' => $project->department_id, 'ghost' => $ghost,'viewSource' => 'crm'], key('notes-' . $department->id))
                                                         {{-- Department fields belong to Operations. A
-                                                             Funding-Manager-only user reads the project but
-                                                             does not drive the department pipeline. --}}
-                                                        @unless (auth()->user()->isZoneOnlyUser())
+                                                             Funding-Manager-only user sees them read-only
+                                                             (ProjectFields never mounts the edit form for
+                                                             them) but does not drive the pipeline. --}}
                                                         <div class="project-section-panel">
                                                             <div class="project-section-header">
                                                                 <i class="icofont-list me-2"></i>Department Fields
@@ -3015,7 +3015,6 @@
                                                                 </div>
                                                             @endif
                                                         </div>
-                                                        @endunless
                                                     </div>
 
                                                     <div class="col-lg-4 col-md-12 mb-3 sample-files-column">

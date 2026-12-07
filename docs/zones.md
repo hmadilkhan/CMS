@@ -503,7 +503,12 @@ Two role shapes, two experiences (`User::isZoneOnlyUser()` /
   like everyone else, but the page renders **only the Zones tab** (the
   Operational tab and its pane are not output at all, and `projectList()` is not
   even called), the sidebar shows only Zones, and on a project page the
-  **Department Fields** panel and the **department move bar** are hidden.
+  **department move bar** is hidden. **Department Fields** are shown
+  **read-only** in every department tab (since 2026-12-08, at the client's
+  request - the funding side needs dates such as Solar Install / Inspection
+  Approval): `project-fields.blade.php` never mounts `EditFields` for them, and
+  `EditFields::updateProjectFields()` refuses them (403) as a backstop. The
+  zone bar also names the department > sub-department the project is in.
 - **Funding Manager + another role** — both tabs, Operational active by default
   (`?tab=zones` opens on Zones). Their other role's rights are completely
   untouched: they still see Department Fields and can still move departments.

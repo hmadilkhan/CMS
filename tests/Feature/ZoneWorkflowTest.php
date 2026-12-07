@@ -48,6 +48,16 @@ class ZoneWorkflowTest extends TestCase
         return $user;
     }
 
+    /** The factory also gives every user Employee: strip it to Funding Manager alone. */
+    private function fundingManagerOnly(): User
+    {
+        $user = $this->fundingManager();
+        $user->syncRoles([config('zones.role', 'Funding Manager')]);
+        $this->assertTrue($user->fresh()->isZoneOnlyUser());
+
+        return $user->fresh();
+    }
+
     private function projectFixture(int $departmentId = 1): Project
     {
         Department::firstOrCreate(['id' => 1], ['name' => 'Deal Review']);
@@ -811,6 +821,70 @@ class ZoneWorkflowTest extends TestCase
             ->assertStatus(422);
 
         $this->assertNull($project->refresh()->ntp_approval_date);
+    }
+
+    public function test_a_funding_manager_only_user_sees_the_department_fields_read_only(): void
+    {
+        $project = $this->projectFixture();
+        app(ZoneService::class)->enroll($project);
+        $project->update(['utility_company' => 'Zone Test Utility']);
+        $user = $this->fundingManagerOnly();
+
+        $this->actingAs($user)
+            ->get(route('projects.show', $project->id))
+            ->assertOk()
+            ->assertSee('Department Fields')
+            ->assertSee('Zone Test Utility');
+
+        // Even on the department the project is in, the form is the read-only one.
+        Livewire::actingAs($user)
+            ->test(\App\Livewire\Project\ProjectFields::class, [
+                'project' => $project,
+                'taskId' => null,
+                'departmentId' => 1,
+                'projectDepartmentId' => 1,
+                'ghost' => null,
+                'viewSource' => 'crm',
+            ])
+            ->assertSeeLivewire(\App\Livewire\Project\ProjectFields\ViewFields::class)
+            ->assertDontSeeLivewire(\App\Livewire\Project\ProjectFields\EditFields::class);
+    }
+
+    public function test_a_funding_manager_only_user_cannot_save_department_fields(): void
+    {
+        $project = $this->projectFixture();
+        $project->update(['utility_company' => 'Before']);
+        $user = $this->fundingManagerOnly();
+
+        Livewire::actingAs($user)
+            ->test(\App\Livewire\Project\ProjectFields\EditFields::class, [
+                'project' => $project,
+                'departmentId' => 1,
+                'ghost' => null,
+            ])
+            ->set('utility_company', 'After')
+            ->call('updateProjectFields')
+            ->assertForbidden();
+
+        $this->assertSame('Before', $project->refresh()->utility_company);
+    }
+
+    public function test_a_funding_manager_with_another_role_still_edits_the_current_department(): void
+    {
+        $project = $this->projectFixture();
+        $user = $this->fundingManager();
+        $user->assignRole(Role::firstOrCreate(['name' => 'Manager']));
+
+        Livewire::actingAs($user)
+            ->test(\App\Livewire\Project\ProjectFields::class, [
+                'project' => $project,
+                'taskId' => null,
+                'departmentId' => 1,
+                'projectDepartmentId' => 1,
+                'ghost' => null,
+                'viewSource' => 'crm',
+            ])
+            ->assertSeeLivewire(\App\Livewire\Project\ProjectFields\EditFields::class);
     }
 
     public function test_deal_review_department_fields_no_longer_carry_the_ntp_approval_date(): void

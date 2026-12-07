@@ -177,6 +177,9 @@ class EditFields extends Component
 
     public function updateProjectFields()
     {
+        // The page never mounts this form for a Funding-Manager-only user; refuse a save anyway.
+        abort_if(auth()->user()?->isZoneOnlyUser(), 403);
+
         $customMessages = [];
         $project = $this->project; // Project::with('customer','customer.finances','customer.finances.finance','customer.finances.term','customer.finances.apr')->findOrFail($this->projectId);
         $this->production_requirement = $project->customer->finances->finance->production_requirements;

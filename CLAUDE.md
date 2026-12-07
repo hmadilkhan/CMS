@@ -616,7 +616,9 @@ Permitting → Installation move — see `docs/follow-ups.md`. The board is the
 a Kanban of one column per zone using the projects page's own project cards,
 fetched as a fragment from `zones.board`. Gated by the `View Zones` permission; a
 Funding-Manager-only user gets only the Zones tab and loses the department
-fields/move bar.
+move bar; they see every department's fields **read-only** (`EditFields` is never
+mounted for them and its save refuses them), and the zone bar names the
+department > sub-department the project is in.
 
 Projects archived in operations before the module existed had no zone and were
 invisible to the Funding Manager (Archived view + search read only `zone_id`);
