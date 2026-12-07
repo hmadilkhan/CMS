@@ -95,6 +95,13 @@ return [
     'archived_zone' => 'archived',
 
     /*
+     * The operations Archive department. Only `zones:backfill-archive` reads
+     * it: the one-off that put the projects archived in operations before the
+     * module existed (and so never given a zone) into the Archived zone.
+     */
+    'operations_archive_department_id' => 9,
+
+    /*
      * The role the module is built for. A user holding only this role has no
      * Operations side at all, so they land on the board and see nothing else.
      */

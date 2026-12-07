@@ -151,6 +151,33 @@ reads as the age of the real stage. Each placement writes an `is_auto` movement
 row, so the history says the system did it. Running it twice places nothing the
 second time. Covered by `tests/Feature/ZoneBackfillTest.php`.
 
+### The archive catch-up (`zones:backfill-archive`, 2026-12-07)
+
+The catch-up above left the operations Archive (department 9) out, so a
+project archived there before the module existed - or archived without ever
+being enrolled - had **no zone**: the Funding Manager could not find it
+anywhere, the board's Archived view and its search included (both read only
+`zone_id`). On production that was 320 of the 401 projects in department 9.
+The client asked for them to appear under **Archived**.
+
+`php artisan zones:backfill-archive [--dry-run] [--limit=]`
+(`BackfillArchivedProjectZones`) puts every project in
+`config('zones.operations_archive_department_id')` with no zone into the
+Archived zone, through the same `ZoneService::backfill()`:
+
+- A project that already has a zone is never touched, so the ones a Funding
+  Manager kept in M2 after operations archived them stay in M2.
+- No "Moved into" finance milestone fires; each placement writes an `is_auto`
+  movement row.
+- `zone_entered_at` is when it was archived: the first task opened in the
+  archive department, else the latest `completed_at` among its tasks (some
+  archived projects have no archive task), else now.
+- Like the other catch-up it is not a rule: a project archived in operations
+  from now on, without a zone, is still not placed (it never reached the
+  funding side).
+
+Covered by `tests/Feature/ZoneBackfillTest.php`.
+
 ---
 
 ## 5. The board

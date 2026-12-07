@@ -187,6 +187,112 @@ class ZoneBackfillTest extends TestCase
     }
 
     /*
+     | zones:backfill-archive - the one-off that puts the projects archived in
+     | operations, which zones:backfill left without a zone, in the Archived zone.
+     */
+
+    private function fundingManager(): \App\Models\User
+    {
+        \App\Models\UserType::firstOrCreate(['name' => 'Admin']);
+
+        $user = \App\Models\User::factory()->create(['user_type_id' => 1]);
+        $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Funding Manager']);
+        $role->givePermissionTo(\Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'View Zones']));
+        $user->assignRole($role);
+
+        return $user;
+    }
+
+    public function test_projects_archived_in_operations_go_to_the_archived_zone(): void
+    {
+        $this->departments();
+        $zones = app(ZoneService::class);
+
+        $archived = $this->project(9);
+        $active = $this->project(5);
+
+        // Archived in operations, but the Funding Manager kept it in M2.
+        $keptInM2 = $this->project(9);
+        $zones->move($keptInM2, $zones->zoneBySlug('m2')->id, 'Still funding.');
+
+        $this->artisan('zones:backfill-archive')
+            ->expectsOutputToContain('Placed 1 project(s)')
+            ->assertSuccessful();
+
+        $this->assertSame('Archived', $this->zoneOf($archived));
+        $this->assertNull($active->fresh()->zone_id, 'Only the operations archive is placed.');
+        $this->assertSame('M2', $this->zoneOf($keptInM2), 'A placement made by hand is never overruled.');
+
+        $movement = ProjectZoneMovement::where('project_id', $archived->id)->firstOrFail();
+        $this->assertTrue((bool) $movement->is_auto);
+        $this->assertNull($movement->user_id);
+        $this->assertNull($movement->from_zone_id);
+    }
+
+    public function test_an_archived_project_placed_by_it_is_found_in_the_archived_view(): void
+    {
+        $this->departments();
+
+        $archived = $this->project(9);
+
+        $this->artisan('zones:backfill-archive')->assertSuccessful();
+
+        $this->actingAs($this->fundingManager())
+            ->get(route('zones.board', ['archived' => 1, 'search' => $archived->code]))
+            ->assertOk()
+            ->assertSee($archived->code);
+    }
+
+    public function test_the_archive_dry_run_writes_nothing_and_a_second_run_places_nothing(): void
+    {
+        $this->departments();
+
+        $project = $this->project(9);
+
+        $this->artisan('zones:backfill-archive', ['--dry-run' => true])
+            ->expectsOutputToContain('Would place 1 project(s)')
+            ->assertSuccessful();
+        $this->assertNull($project->fresh()->zone_id);
+
+        $this->artisan('zones:backfill-archive')->assertSuccessful();
+        $this->artisan('zones:backfill-archive')
+            ->expectsOutputToContain('Placed 0 project(s)')
+            ->assertSuccessful();
+
+        $this->assertSame(1, ProjectZoneMovement::where('project_id', $project->id)->count());
+    }
+
+    public function test_the_archive_clock_starts_when_the_project_was_archived(): void
+    {
+        $this->departments();
+        $zones = app(ZoneService::class);
+
+        $withArchiveTask = $this->project(9, now()->subDays(200)->toDateTimeString());
+
+        // No task in the archive department: the moment it left its last one.
+        $customer = Customer::create(['first_name' => 'No', 'last_name' => 'Archive task']);
+        $withoutArchiveTask = Project::create([
+            'customer_id' => $customer->id,
+            'department_id' => 9,
+            'sub_department_id' => 1,
+            'project_name' => 'Archived without a task there',
+            'code' => 'P-NA'.random_int(100, 999),
+        ]);
+        Task::create([
+            'project_id' => $withoutArchiveTask->id,
+            'department_id' => 7,
+            'sub_department_id' => 1,
+            'status' => 'Completed',
+            'completed_at' => now()->subDays(90),
+        ]);
+
+        $this->artisan('zones:backfill-archive')->assertSuccessful();
+
+        $this->assertSame(200, $zones->daysInZone($withArchiveTask->fresh()));
+        $this->assertSame(90, $zones->daysInZone($withoutArchiveTask->fresh()));
+    }
+
+    /*
      | zones:remove-before-engineering - the one-off cleanup after the entry
      | moved to Engineering -> Permitting.
      */

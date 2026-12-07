@@ -618,6 +618,11 @@ fetched as a fragment from `zones.board`. Gated by the `View Zones` permission; 
 Funding-Manager-only user gets only the Zones tab and loses the department
 fields/move bar.
 
+Projects archived in operations before the module existed had no zone and were
+invisible to the Funding Manager (Archived view + search read only `zone_id`);
+the one-off `php artisan zones:backfill-archive [--dry-run]` puts them in the
+Archived zone (2026-12-07, see `docs/zones.md` §4).
+
 ## Operations Console
 
 One window for the twenty-two Operations screens (`/operations`,
