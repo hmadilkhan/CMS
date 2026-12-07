@@ -717,6 +717,72 @@
             color: var(--workspace-ink-60, rgba(69, 26, 3, 0.6));
         }
 
+        /* The project's department > sub-department in Operations: a white pill
+           in the zone bar, so the funding side sees where the project sits. */
+        .zone-status-department {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            min-width: 0;
+            max-width: 100%;
+            padding: 0.3rem 0.85rem 0.3rem 0.35rem;
+            background: #fff;
+            border: 1px solid var(--workspace-line, rgba(69, 26, 3, 0.08));
+            border-radius: 999px;
+            box-shadow: 0 1px 2px rgba(69, 26, 3, 0.05);
+        }
+
+        .zone-status-department-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            width: 1.85rem;
+            height: 1.85rem;
+            border-radius: 50%;
+            background: var(--workspace-soft, rgba(245, 158, 11, 0.1));
+            color: var(--workspace-amber, #f59e0b);
+            font-size: 0.9rem;
+        }
+
+        .zone-status-department-text {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            line-height: 1.2;
+        }
+
+        .zone-status-department-text .zone-status-label {
+            font-size: 0.6rem;
+        }
+
+        .zone-status-department-path {
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            min-width: 0;
+            font-size: 0.86rem;
+            white-space: nowrap;
+        }
+
+        .zone-status-department-name {
+            font-weight: 700;
+            color: var(--workspace-ink, #451a03);
+        }
+
+        .zone-status-department-sep {
+            flex-shrink: 0;
+            font-size: 0.75rem;
+            color: var(--workspace-ink-40, rgba(69, 26, 3, 0.4));
+        }
+
+        .zone-status-department-sub {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-weight: 600;
+            color: var(--workspace-ink-60, rgba(69, 26, 3, 0.6));
+        }
+
         .zone-status-actions {
             display: flex;
             flex-shrink: 0;

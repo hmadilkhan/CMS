@@ -224,6 +224,30 @@ class ZoneWorkflowTest extends TestCase
         }
     }
 
+    public function test_the_zone_bar_shows_the_department_and_sub_department_the_project_is_in(): void
+    {
+        $project = $this->projectFixture();
+        app(ZoneService::class)->enroll($project);
+
+        $html = $this->actingAs($this->fundingManager())
+            ->get(route('projects.show', $project->id))
+            ->assertOk()
+            ->getContent();
+
+        $start = strpos($html, 'class="zone-status-department"');
+        $this->assertNotFalse($start, 'The zone bar carries no department.');
+        $pill = substr($html, $start, 1200);
+
+        $this->assertStringContainsString(
+            '<span class="zone-status-department-name">'.$project->department->name.'</span>',
+            $pill
+        );
+        $this->assertStringContainsString(
+            '<span class="zone-status-department-sub">'.$project->subdepartment->name.'</span>',
+            $pill
+        );
+    }
+
     public function test_the_page_opens_on_the_tab_of_the_zone_the_project_is_in(): void
     {
         $project = $this->projectFixture();

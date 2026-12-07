@@ -15,6 +15,8 @@
         : null;
     $zoneAssignment = $project->zoneAssignment()->with('employee:id,name')->first();
     $zoneNote = trim((string) optional($zoneAssignment)->note);
+    $operationsDepartment = optional($project->department)->name;
+    $operationsSubDepartment = optional($project->subdepartment()->withTrashed()->first())->name;
 @endphp
 
 <div class="col-md-12 mt-5">
@@ -36,6 +38,21 @@
                 @else
                     {{ $zoneDays }} {{ $zoneDays === 1 ? 'day' : 'days' }} in this zone
                 @endif
+            </span>
+            {{-- Where the project stands in Operations, for a user who opened it
+                 from the Zones board and cannot see the department section. --}}
+            <span class="zone-status-department" title="Current department in Operations">
+                <i class="icofont-briefcase zone-status-department-icon"></i>
+                <span class="zone-status-department-text">
+                    <span class="zone-status-label">Department</span>
+                    <span class="zone-status-department-path">
+                        <span class="zone-status-department-name">{{ $operationsDepartment ?: '-' }}</span>
+                        @if ($operationsSubDepartment)
+                            <i class="icofont-rounded-right zone-status-department-sep"></i>
+                            <span class="zone-status-department-sub">{{ $operationsSubDepartment }}</span>
+                        @endif
+                    </span>
+                </span>
             </span>
             {{-- The funding side's own assignee, not the department task's
                  "Assigned:" in the page header - see ZoneAssignmentService. --}}
