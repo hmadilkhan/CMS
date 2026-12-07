@@ -212,6 +212,10 @@ A QA pass (scan + live probing as different roles) found and fixed the following
 
 **Gotchas / learnings (important):**
 - **`php artisan view:cache` does NOT lint the compiled PHP** — it only does the Blade→PHP transform, so a structural bug that produces invalid PHP still reports "cached successfully". To actually validate a Blade change, compile then `php -l` the files in `storage/framework/views/*.php`.
+- **Never use inline `@php($x = …)` in a view that also has `@php … @endphp`
+  blocks** (e.g. `projects/show.blade.php`): Blade pairs the inline one with a
+  later `@endphp`, and the compiled file fails with "unexpected end of file".
+  Use a block. `view:cache` still reports success - `php -l` the compiled file.
 - **Avoid `@php … @endphp` blocks containing a `//` comment** — it breaks Blade's `@php`→`<?php` conversion (opening `@php` stays literal), cascading into "unexpected endif". Prefer inline `@if(<expr>)` conditions and `{{-- --}}` Blade comments.
 - **Role reality:** `Employee` (and other scoped roles) have NO finance access, so financing/contract-amount answers are correctly blocked for them — "only tasks showed" is by-design scoping, not a bug. Finance data needs Admin/Super Admin/Finance.
 - **The eval asserts the LAST assistant message of a step**, so a multi-intent test's final clause must reference data that exists for the test project (Yunjiao-Guan has financing + tasks but no logs).
@@ -618,7 +622,9 @@ fetched as a fragment from `zones.board`. Gated by the `View Zones` permission; 
 Funding-Manager-only user gets only the Zones tab and loses the department
 move bar; they see every department's fields **read-only** (`EditFields` is never
 mounted for them and its save refuses them), and the zone bar names the
-department > sub-department the project is in.
+department > sub-department the project is in. For that user the Zones section
+is drawn FIRST in Project Activity, above the department section (headed
+"Project Notes"); everyone else keeps departments first, Zones at the bottom.
 
 Projects archived in operations before the module existed had no zone and were
 invisible to the Funding Manager (Archived view + search read only `zone_id`);

@@ -2886,7 +2886,23 @@
                                         </div>
                                     </div>
                                 </div> --}}
-                                <div class="col-md-12">
+                                {{-- A Funding-Manager-only user works the Zones: their section comes
+                                     first, the department notes after it. Everyone else keeps the
+                                     department section first and Zones at the bottom. --}}
+                                @php
+                                    $zonesFirst = auth()->user()->isZoneOnlyUser()
+                                        && auth()->user()->can('View Zones')
+                                        && $project->zone_id;
+                                @endphp
+                                @if ($zonesFirst)
+                                    @include('projects.partial.zones-tab', ['zonesFirst' => true])
+                                @endif
+                                <div class="col-md-12 {{ $zonesFirst ? 'mt-5' : '' }}">
+                                    @if ($zonesFirst)
+                                        <div class="department-detail-heading">
+                                            <span><i class="icofont-briefcase me-2"></i>Project Notes</span>
+                                        </div>
+                                    @endif
                                     @if (!empty($mentionLinkNotice))
                                         <div class="alert alert-{{ $mentionLinkNotice['type'] }} alert-dismissible fade show" role="alert">
                                             <i class="icofont-info-circle me-2"></i>{{ $mentionLinkNotice['message'] }}
@@ -3068,11 +3084,13 @@
                                 {{-- The funding-side lanes, rendered with the same
                                      tab/notes/files layout as the departments above.
                                      Only for a project that has been enrolled. --}}
-                                @can('View Zones')
-                                    @if ($project->zone_id)
-                                        @include('projects.partial.zones-tab')
-                                    @endif
-                                @endcan
+                                @unless ($zonesFirst)
+                                    @can('View Zones')
+                                        @if ($project->zone_id)
+                                            @include('projects.partial.zones-tab')
+                                        @endif
+                                    @endcan
+                                @endunless
                     </div>
             </div>
         </div>

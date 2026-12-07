@@ -509,6 +509,10 @@ Two role shapes, two experiences (`User::isZoneOnlyUser()` /
   Approval): `project-fields.blade.php` never mounts `EditFields` for them, and
   `EditFields::updateProjectFields()` refuses them (403) as a backstop. The
   zone bar also names the department > sub-department the project is in.
+  Their **Zones section comes first** in Project Activity, above the department
+  section (which then gets a "Project Notes" heading); for everyone else the
+  department section stays first and Zones at the bottom (`$zonesFirst` in
+  `projects/show.blade.php`).
 - **Funding Manager + another role** — both tabs, Operational active by default
   (`?tab=zones` opens on Zones). Their other role's rights are completely
   untouched: they still see Department Fields and can still move departments.

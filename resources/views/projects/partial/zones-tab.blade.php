@@ -19,7 +19,7 @@
     $operationsSubDepartment = optional($project->subdepartment()->withTrashed()->first())->name;
 @endphp
 
-<div class="col-md-12 mt-5">
+<div class="col-md-12 {{ ($zonesFirst ?? false) ? '' : 'mt-5' }}">
     <div class="department-detail-heading">
         <span><i class="icofont-layers me-2"></i>Zones</span>
     </div>

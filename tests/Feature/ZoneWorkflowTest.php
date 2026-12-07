@@ -850,6 +850,45 @@ class ZoneWorkflowTest extends TestCase
             ->assertDontSeeLivewire(\App\Livewire\Project\ProjectFields\EditFields::class);
     }
 
+    public function test_a_funding_manager_only_user_sees_the_zones_section_before_the_department_notes(): void
+    {
+        $project = $this->projectFixture();
+        app(ZoneService::class)->enroll($project);
+
+        $html = $this->actingAs($this->fundingManagerOnly())
+            ->get(route('projects.show', $project->id))
+            ->assertOk()
+            ->getContent();
+
+        $zones = strpos($html, 'id="zoneDetailTabs"');
+        $departments = strpos($html, 'id="departmentDetailTabs"');
+
+        $this->assertNotFalse($zones);
+        $this->assertNotFalse($departments);
+        $this->assertLessThan($departments, $zones, 'Zones should come before the department notes.');
+        $this->assertSame(1, substr_count($html, 'id="zoneDetailTabs"'), 'The Zones section is drawn once.');
+        $this->assertStringContainsString('</i>Project Notes</span>', $html);
+    }
+
+    public function test_a_funding_manager_with_another_role_keeps_the_department_notes_first(): void
+    {
+        $project = $this->projectFixture();
+        app(ZoneService::class)->enroll($project);
+
+        // The fixture's user also holds Employee, so is not Zones-only.
+        $html = $this->actingAs($this->fundingManager())
+            ->get(route('projects.show', $project->id))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertLessThan(
+            strpos($html, 'id="zoneDetailTabs"'),
+            strpos($html, 'id="departmentDetailTabs"'),
+            'The department section should stay first.'
+        );
+        $this->assertStringNotContainsString('</i>Project Notes</span>', $html);
+    }
+
     public function test_a_funding_manager_only_user_cannot_save_department_fields(): void
     {
         $project = $this->projectFixture();
