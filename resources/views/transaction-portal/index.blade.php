@@ -132,6 +132,9 @@
 .tp .proj { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp .amt { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; white-space: nowrap; }
 .tp .meta { font-size: 12px; color: var(--muted); }
+.tp .meta .ln { display: block; }
+.tp .meta .nw { white-space: nowrap; }
+.tp .meta .rep { color: var(--fg); font-weight: 600; }
 .tp .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .tp .chip { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 7px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
 .tp .chip.bad { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
@@ -568,7 +571,10 @@
             // stands in only for a row that has none (it stays in the drawer).
             case 'ear': return (r.milestone ? esc(r.milestone) : (r.misc ? txt(r.milestone) : txt(r.finance, 'No finance option'))) + ' · Expected ' + us(r.expected);
             case 'aar': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner') + ' · ' + txt(r.finance, 'No finance option')) + ' · Received ' + us(r.received);
-            case 'com': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner') + (r.rep ? ' · Rep ' + esc(r.rep) : '')) + ' · Payment rec’d ' + us(r.paymentReceived) + ' · Due ' + us(r.due);
+            // Who first (partner · rep), the dates on their own line; no piece breaks in the middle.
+            case 'com': return '<span class="ln">' + (r.misc ? txt(r.milestone) : '<span class="nw">' + txt(r.partner, 'No sales partner') + '</span>' +
+                    (r.rep ? ' · <span class="nw">Rep <span class="rep">' + esc(r.rep) + '</span></span>' : '')) + '</span>' +
+                '<span class="ln"><span class="nw">Payment rec’d ' + us(r.paymentReceived) + '</span> · <span class="nw">Due ' + us(r.due) + '</span></span>';
             case 'lab': return (r.misc ? txt(r.milestone) : txt(r.sub, 'No sub-contractor')) + ' · Inspection approved ' + us(r.inspection) + (r.due ? ' · Due ' + us(r.due) : '');
             case 'oth': return txt(r.payee, 'No payee') + (r.milestone ? ' · ' + esc(r.milestone) : '') + ' · Due ' + us(r.due);
             default: return 'Invoice ' + us(r.invoiceDate) + ' · Due ' + us(r.due);
