@@ -439,6 +439,12 @@ A past week or month shows only the payables PAID in it. A **batch** (was "pay
 run"; still `pay_run_date` / route `pay-run`) only tags the picked payables with
 a day: it hides and moves nothing, and the page's Batch filter narrows the
 payable lanes to them (Expected / Actual AR unfiltered).
+A batch may hold only **part** of a payable (`pay_run_amount`, null = whole
+balance; drawer only). A payment made while a row is in a batch keeps that day
+(`transaction_payments.pay_run_date`); if it leaves the row open, the row drops
+out of the batch for the rest to be batched again. The Batch filter shows every
+batch's payments in any period, past weeks included (`batchOnly` rows) - see
+"Part of a payable in a batch" in `docs/transaction-portal.md`.
 **Import** (`/transaction-portal/import`, `can:Account Transactions Edit`):
 upload a sheet → editable preview → import. `TransactionImportService` matches
 each row's project by name (letters/digits only, so "Shu Hui Yang" = "Shu

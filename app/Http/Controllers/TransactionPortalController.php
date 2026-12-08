@@ -197,7 +197,8 @@ class TransactionPortalController extends Controller
      * actually received / paid: less than its balance is a part payment and the
      * row stays Open with what is left, unless `final` (the rest is not
      * coming). Several (the bulk bar) are each received / paid in full - their
-     * balance.
+     * balance - except a payable in a batch, which pays the batch's part of it
+     * and stays open for the rest.
      */
     public function settle(Request $request)
     {
@@ -222,8 +223,9 @@ class TransactionPortalController extends Controller
             }
 
             $balance = $this->portal->balanceOf($record);
-            $amount = $single ? (float) $validated['amount'] : $balance;
-            $final = $single ? $request->boolean('final') : true;
+            $amount = $single ? (float) $validated['amount'] : $this->portal->payNowAmount($record);
+            // The bulk bar closes what it pays in full; a batch's part leaves the rest open.
+            $final = $single ? $request->boolean('final') : $amount >= $balance - 0.005;
 
             if ($amount <= 0) {
                 // Nothing left to receive / pay: it only needed closing.
@@ -292,6 +294,9 @@ class TransactionPortalController extends Controller
      * Put open payables in the batch for `date` (the day they are to be paid)
      * or take them out (`date` empty). Nothing else on the board moves; the
      * Batch filter shows the picked ones. Expected AR has no batch.
+     *
+     * `amount` (one payable only, from the drawer) puts just that part of its
+     * balance in the batch; without it the whole balance goes in.
      */
     public function payRun(Request $request)
     {
@@ -299,9 +304,12 @@ class TransactionPortalController extends Controller
             'items' => 'required|array|min:1|max:200',
             'items.*' => 'required|string|max:20',
             'date' => 'nullable|date|after_or_equal:today',
+            'amount' => 'nullable|numeric|min:0.01',
         ], [
             'date.after_or_equal' => 'A batch cannot be planned for a day that has passed.',
         ]);
+
+        abort_if(isset($validated['amount']) && count($validated['items']) > 1, 422, 'A batch amount is for one payable at a time.');
 
         $updated = 0;
 
@@ -310,7 +318,9 @@ class TransactionPortalController extends Controller
 
             abort_unless(in_array($section, TransactionPortalService::PAYABLE_SECTIONS, true), 422, 'Only payables (money out) go in a batch.');
 
-            if ($this->portal->setPayRun($record, $validated['date'] ?? null)) {
+            $amount = isset($validated['amount']) ? (float) $validated['amount'] : null;
+
+            if ($this->portal->setPayRun($record, $validated['date'] ?? null, $amount)) {
                 $updated++;
             }
         }
@@ -392,9 +402,20 @@ class TransactionPortalController extends Controller
             // Payee last, so the columns people already use keep their place.
             // Full Amount / Paid So Far last too: an open row's Amount is its balance once part paid.
             // Same Amount (a possible duplicate) last as well.
-            fputcsv($out, ['Section', 'Project Name', 'Finance Option', 'Sales Partner', 'Sub-Contractor', 'Date', 'Due Date', 'Amount', 'Status', 'Received / Paid On', 'Batch', 'Payee', 'Full Amount', 'Paid So Far', 'Same Amount']);
+            // Batch Amount (what the open batch is to pay) and Paid in Batches
+            // (each batch payment: day, amount) last, after the columns above.
+            fputcsv($out, ['Section', 'Project Name', 'Finance Option', 'Sales Partner', 'Sub-Contractor', 'Date', 'Due Date', 'Amount', 'Status', 'Received / Paid On', 'Batch', 'Payee', 'Full Amount', 'Paid So Far', 'Same Amount', 'Batch Amount', 'Paid in Batches']);
 
             foreach ($rows as $r) {
+                // Listed only for the Batch filter's history; the board's lanes do not show it.
+                if (! empty($r['batchOnly'])) {
+                    continue;
+                }
+
+                $batchPaid = collect($r['payments'] ?? [])->filter(fn ($p) => ! empty($p['batch']))
+                    ->map(fn ($p) => Carbon::parse($p['batch'])->format('m/d/Y').': '.number_format((float) $p['amount'], 2, '.', ''))
+                    ->implode('; ');
+
                 fputcsv($out, array_map($safe, [
                     $titles[$r['b']],
                     $r['project'],
@@ -411,6 +432,8 @@ class TransactionPortalController extends Controller
                     isset($r['total']) ? number_format((float) $r['total'], 2, '.', '') : '',
                     isset($r['paid']) ? number_format((float) $r['paid'], 2, '.', '') : '',
                     ! empty($r['twin']) ? 'Yes' : '',
+                    isset($r['batchAmount']) ? number_format((float) $r['batchAmount'], 2, '.', '') : '',
+                    $batchPaid,
                 ]));
             }
 

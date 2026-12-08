@@ -23,6 +23,14 @@ use Illuminate\Validation\ValidationException;
  *
  * A row closed before payments were recorded one by one has a settled_amount
  * but no payment rows; it is shown from those two columns (see history()).
+ *
+ * Batches: a payable in a batch (`pay_run_date`) may have only part of its
+ * balance planned for it (`pay_run_amount`, null = the whole balance). A
+ * payment made while the row is in a batch is that batch's payment: it keeps
+ * the batch day (`transaction_payments.pay_run_date`), so a payable paid
+ * across two batches shows under both. A row the payment leaves open drops
+ * out of the batch - the rest goes in a later batch when Finance puts it
+ * there. A row it closes keeps its batch day, as before.
  */
 class TransactionPaymentService
 {
@@ -52,9 +60,27 @@ class TransactionPaymentService
     }
 
     /**
+     * What the batch the row is in is to pay: its planned part, never more
+     * than the balance, or the whole balance. Null = not in a batch.
+     */
+    public function batchAmount(AccountTransaction|ProjectInvoiceDetail $record): ?float
+    {
+        if (! $record->pay_run_date || $record->status !== AccountTransaction::STATUS_OPEN) {
+            return null;
+        }
+
+        $balance = $this->balance($record);
+
+        return $record->pay_run_amount !== null
+            ? min(round((float) $record->pay_run_amount, 2), $balance)
+            : $balance;
+    }
+
+    /**
      * Record money received / paid. The row closes when it is now paid in
      * full, or when `$final` (the rest is not coming); otherwise it stays Open
-     * with the balance.
+     * with the balance. Made while the row is in a batch, it is that batch's
+     * payment (see the class comment).
      */
     public function record(AccountTransaction|ProjectInvoiceDetail $record, float $amount, string $date, bool $final = false): TransactionPayment
     {
@@ -68,24 +94,39 @@ class TransactionPaymentService
         return DB::transaction(function () use ($record, $amount, $date, $final) {
             $this->keepLegacySettlement($record);
 
+            $batch = $record->status === AccountTransaction::STATUS_OPEN && $record->pay_run_date
+                ? Carbon::parse($record->pay_run_date)->toDateString()
+                : null;
+
             $payment = $record->payments()->create([
                 'amount' => $amount,
                 'paid_on' => $date,
+                'pay_run_date' => $batch,
                 'created_by' => auth()->id(),
             ]);
 
             $this->sync($record, $final ? true : null);
             $this->logSupplierPayment($record, $payment);
 
+            if ($batch) {
+                // Its batch is paid: still open, the rest waits for a later
+                // batch; closed, it keeps the day it was paid under.
+                $record->forceFill($record->status === AccountTransaction::STATUS_OPEN
+                    ? ['pay_run_date' => null, 'pay_run_amount' => null]
+                    : ['pay_run_amount' => null])->save();
+            }
+
             $this->log($record, 'payment', [
                 'payment_id' => $payment->id,
                 'amount' => $amount,
                 'paid_on' => $date,
+                'batch' => $batch,
                 'paid_so_far' => $this->paid($record),
                 'balance' => $this->balance($record),
                 'status' => $record->status,
             ], ($record->status === AccountTransaction::STATUS_CLOSED ? 'recorded the last payment of ' : 'recorded a part payment of ')
                 .$this->money($amount).' on '.Carbon::parse($date)->format('m/d/Y')
+                .($batch ? ' in the '.Carbon::parse($batch)->format('m/d/Y').' batch' : '')
                 .' ('.$this->money($this->paid($record)).' of '.$this->money($this->fullAmount($record)).' paid)');
 
             return $payment;
@@ -98,7 +139,11 @@ class TransactionPaymentService
         $this->sync($record, true);
     }
 
-    /** Undo one payment. The row reopens unless what is left still pays it in full. */
+    /**
+     * Undo one payment. The row reopens unless what is left still pays it in
+     * full. A payment made in a batch puts the row back in that batch for
+     * that amount, unless the row has since gone into another batch.
+     */
     public function remove(TransactionPayment $payment): void
     {
         $record = $payment->parent();
@@ -112,6 +157,7 @@ class TransactionPaymentService
             }
 
             $this->sync($record);
+            $this->restoreBatch($record, $payment);
 
             $this->log($record, 'payment removed', [
                 'payment_id' => $payment->id,
@@ -123,7 +169,10 @@ class TransactionPaymentService
         });
     }
 
-    /** Undo every payment: the row is Open with nothing received / paid (Reopen). */
+    /**
+     * Undo every payment: the row is Open with nothing received / paid
+     * (Reopen). A row closed in a batch is back in it for its whole balance.
+     */
     public function removeAll(AccountTransaction|ProjectInvoiceDetail $record): void
     {
         DB::transaction(function () use ($record) {
@@ -131,7 +180,36 @@ class TransactionPaymentService
             $payments->each->delete();
             $this->unlogSupplierPayments($payments->pluck('id')->all());
             $this->sync($record, false);
+
+            if ($record->pay_run_amount !== null) {
+                $record->forceFill(['pay_run_amount' => null])->save();
+            }
         });
+    }
+
+    /**
+     * A removed batch payment puts its row back in that batch for the amount
+     * it paid (the whole balance when that covers it) - unless the row is
+     * closed, or has since gone into a different batch.
+     */
+    private function restoreBatch(AccountTransaction|ProjectInvoiceDetail $record, TransactionPayment $payment): void
+    {
+        if (! $payment->pay_run_date || $record->status !== AccountTransaction::STATUS_OPEN) {
+            return;
+        }
+
+        $batch = $payment->pay_run_date->toDateString();
+
+        if ($record->pay_run_date && Carbon::parse($record->pay_run_date)->toDateString() !== $batch) {
+            return;
+        }
+
+        $amount = round((float) $payment->amount, 2);
+
+        $record->forceFill([
+            'pay_run_date' => $batch,
+            'pay_run_amount' => $amount < $this->balance($record) - self::EPSILON ? $amount : null,
+        ])->save();
     }
 
     /**
@@ -219,7 +297,12 @@ class TransactionPaymentService
 
             if ($payments->isEmpty()) {
                 if ($total > 0) {
-                    $record->payments()->create(['amount' => $total, 'paid_on' => $date, 'created_by' => auth()->id()]);
+                    // Closed from the Account Transactions form while in a batch: paid in that batch.
+                    $batch = $record->status === AccountTransaction::STATUS_OPEN && $record->pay_run_date
+                        ? Carbon::parse($record->pay_run_date)->toDateString()
+                        : null;
+
+                    $record->payments()->create(['amount' => $total, 'paid_on' => $date, 'pay_run_date' => $batch, 'created_by' => auth()->id()]);
                 }
             } else {
                 $last = $payments->last();
@@ -240,9 +323,10 @@ class TransactionPaymentService
     }
 
     /**
-     * Every payment, oldest first, as the board shows it. A row closed before
-     * payments were recorded one by one shows its one settled amount (it has
-     * no id, so it cannot be removed on its own - Reopen does that).
+     * Every payment, oldest first, as the board shows it, with the batch it
+     * went out in (`batch`, null = none). A row closed before payments were
+     * recorded one by one shows its one settled amount (it has no id, so it
+     * cannot be removed on its own - Reopen does that).
      */
     public function history(AccountTransaction|ProjectInvoiceDetail $record): array
     {
@@ -250,7 +334,7 @@ class TransactionPaymentService
 
         if ($payments->isEmpty()) {
             return $record->settled_date && (float) $record->settled_amount > 0
-                ? [['id' => null, 'amount' => round((float) $record->settled_amount, 2), 'date' => Carbon::parse($record->settled_date)->toDateString(), 'by' => null]]
+                ? [['id' => null, 'amount' => round((float) $record->settled_amount, 2), 'date' => Carbon::parse($record->settled_date)->toDateString(), 'batch' => null, 'by' => null]]
                 : [];
         }
 
@@ -258,6 +342,7 @@ class TransactionPaymentService
             'id' => $p->id,
             'amount' => round((float) $p->amount, 2),
             'date' => $p->paid_on?->toDateString(),
+            'batch' => $p->pay_run_date?->toDateString(),
             'by' => $p->creator?->name,
         ])->values()->all();
     }

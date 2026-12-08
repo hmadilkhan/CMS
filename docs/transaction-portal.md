@@ -74,6 +74,51 @@ column and route keep the old name; only the screen says Batch.
 - Also: a **Batch** tile (to pay / paid), a Batch box in the drawer, and a
   `Batch` column in the CSV (same place as the old `Pay Run`).
 
+### Part of a payable in a batch (2026-12-08)
+
+The client pays big payables over several batches ("$4,000 of this $10,000
+labor this Friday, the rest next week") and wants every batch traceable later.
+
+- **Batch amount.** The drawer's Batch box takes an amount as well as the day
+  (default: the whole balance). Stored as `pay_run_amount` beside
+  `pay_run_date`; null = the whole balance (every batch before this). More than
+  the balance is refused (422); the whole balance typed in is stored as null;
+  taking the row out of the batch clears it. The bulk bar's **Add to batch**
+  always puts each row's whole balance in - a part is one payable at a time
+  (an `amount` with several items is a 422).
+- **Paying the batch.** The bulk bar's Mark as paid pays a batched payable's
+  part (`TransactionPortalService::payNowAmount()`), not its balance, and only
+  closes what that pays in full. The drawer's payment box offers the batch part
+  as its amount.
+- **Every payment made while the row is in a batch is that batch's payment**:
+  `transaction_payments.pay_run_date` keeps the day
+  (`TransactionPaymentService::record()`, also the Account Transactions form's
+  close via `setTotal()`). Then (client's choice, "Option A"):
+  - left **open** (part paid) → the row **leaves the batch** (`pay_run_date` and
+    `pay_run_amount` cleared); the rest goes in a later batch when Finance puts
+    it there. It is never carried into the next batch automatically.
+  - **closed** → it keeps its `pay_run_date`, as before.
+- **Undo.** Removing a batch payment puts the row back in that batch for that
+  amount (unless it is closed, or has since gone into a different batch).
+  Reopen removes every payment; the row keeps its day, for the whole balance.
+- **History.** Each payment in the drawer says its batch ("Batch 12/11"). The
+  board loads, for any period, every payable with a payment made in a batch of
+  that period - a week that is over and a row still part paid included. A row
+  the lane would not otherwise show comes with `batchOnly` and appears under the
+  **Batch** filter only. Under that filter each payable shows its **batch
+  figure** (part still planned + what the period's batches paid), the lane and
+  table totals add those, and a payable whose batch part is paid reads as done
+  (no tick box). Cards carry "Batch 12/11 · $4,000 of $10,000" and "Paid $4,000
+  in batch 12/11" chips.
+- CSV: two new last columns, `Batch Amount` (the part still planned) and
+  `Paid in Batches` (`11/06/2026: 4000.00; 11/13/2026: 6000.00`). Rows marked
+  `batchOnly` are left out, so the CSV keeps listing what the lanes list.
+- Payments made before 2026-12-08 have no batch; a closed row batched before
+  then counts its whole amount as paid in that batch. Nothing is backfilled.
+- Covered by `TransactionPortalTest` (`test_part_of_a_payable_goes_in_a_batch…`,
+  `test_a_batch_amount_is_for_one_payable…`,
+  `test_removing_a_batch_payment_puts_the_payable_back…`).
+
 ## Duplicates (Same amount) - every lane
 
 Since 2026-12-06 every row carries `twin` / `twins` (`withDuplicateHints()`,

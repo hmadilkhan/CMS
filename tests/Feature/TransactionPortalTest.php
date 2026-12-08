@@ -504,6 +504,139 @@ class TransactionPortalTest extends TestCase
         $this->assertNull($expected->fresh()->pay_run_date);
     }
 
+    public function test_part_of_a_payable_goes_in_a_batch_and_each_batch_keeps_what_it_paid(): void
+    {
+        $project = $this->project();
+        // $10,000 labor: $4,000 in Friday 11/06's batch, the rest a week later.
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -10000, 'transaction_date' => '2026-10-27']);
+        $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -500, 'transaction_date' => '2026-10-27', 'due_date' => '2026-11-05']);
+        $user = $this->finance();
+
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id], 'date' => '2026-11-06', 'amount' => 4000])
+            ->assertOk()
+            ->assertJsonPath('updated', 1);
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$commission->id], 'date' => '2026-11-06'])
+            ->assertOk();
+
+        $this->assertEquals(4000, (float) $labor->fresh()->pay_run_amount);
+        $this->assertNull($commission->fresh()->pay_run_amount, 'No amount = the whole balance.');
+        $this->assertDatabaseHas('activity_log', ['subject_id' => $labor->id, 'description' => $user->name.' put $4,000.00 of the $10,000.00 balance of the account transaction in the 11/06/2026 batch from the Transaction Portal.']);
+
+        $rows = $this->rows($user);
+        $this->assertEquals(10000, $rows['t'.$labor->id]['amount'], 'The lane still shows the balance.');
+        $this->assertEquals(4000, $rows['t'.$labor->id]['batchAmount']);
+        $this->assertEquals(500, $rows['t'.$commission->id]['batchAmount']);
+
+        // Friday: the bulk bar pays the batch - only the batched part of the labor.
+        Carbon::setTestNow('2026-11-06 10:00:00');
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.settle'), ['items' => ['t'.$labor->id, 't'.$commission->id], 'date' => '2026-11-06'])
+            ->assertOk()
+            ->assertJsonPath('closed', 1)
+            ->assertJsonPath('partial.0.balance', 6000);
+
+        $labor->refresh();
+        $this->assertSame('Open', $labor->status);
+        $this->assertEquals(4000, (float) $labor->settled_amount);
+        // Its batch part is paid: it leaves the batch, the rest waits for a later one.
+        $this->assertNull($labor->pay_run_date);
+        $this->assertNull($labor->pay_run_amount);
+        $this->assertSame('2026-11-06', $labor->payments()->sole()->pay_run_date->toDateString());
+        // A payable the batch paid in full keeps its batch day, as before.
+        $this->assertSame('Closed', $commission->fresh()->status);
+        $this->assertSame('2026-11-06', substr((string) $commission->fresh()->pay_run_date, 0, 10));
+        $this->assertSame('2026-11-06', $commission->payments()->sole()->pay_run_date->toDateString());
+        $this->assertDatabaseHas('activity_log', ['subject_id' => $labor->id, 'event' => 'payment', 'description' => $user->name.' recorded a part payment of $4,000.00 on 11/06/2026 in the 11/06/2026 batch ($4,000.00 of $10,000.00 paid) on the account transaction.']);
+
+        $row = $this->rows($user)['t'.$labor->id];
+        $this->assertEquals(6000, $row['amount']);
+        $this->assertNull($row['batchAmount']);
+        $this->assertSame('2026-11-06', $row['payments'][0]['batch']);
+
+        // The rest goes in the next Friday's batch and is paid from the drawer.
+        $this->actingAs($user)->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id], 'date' => '2026-11-13'])->assertOk();
+        Carbon::setTestNow('2026-11-13 10:00:00');
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.settle'), ['items' => ['t'.$labor->id], 'date' => '2026-11-13', 'amount' => 6000])
+            ->assertJsonPath('closed', 1);
+        $this->assertSame(['2026-11-06', '2026-11-13'], $labor->payments()->orderBy('id')->get()->map(fn ($p) => $p->pay_run_date->toDateString())->all());
+
+        // Weeks later, each batch still shows what it paid. The first week lists
+        // the labor for its batch only (it was paid off in the next week).
+        Carbon::setTestNow('2026-11-25 10:00:00');
+        $first = $this->rows($user);
+        $this->assertTrue($first['t'.$labor->id]['batchOnly']);
+        $this->assertFalse($first['t'.$commission->id]['batchOnly']);
+        $this->assertSame(['2026-11-06', '2026-11-13'], array_column($first['t'.$labor->id]['payments'], 'batch'));
+
+        $second = $this->rows($user, ['start' => '2026-11-08', 'end' => '2026-11-14']);
+        $this->assertFalse($second['t'.$labor->id]['batchOnly'], 'Paid off in that week: listed as usual.');
+        $this->assertFalse($second->has('t'.$commission->id));
+
+        // The CSV keeps the board's rows and names each batch payment.
+        $csv = $this->actingAs($user)->get(route('transaction-portal.export', ['start' => '2026-11-08', 'end' => '2026-11-14']))->streamedContent();
+        $this->assertStringContainsString('"Batch Amount","Paid in Batches"', $csv);
+        $this->assertStringContainsString('"11/06/2026: 4000.00; 11/13/2026: 6000.00"', $csv);
+        $firstCsv = $this->actingAs($user)->get(route('transaction-portal.export', $this->week()))->streamedContent();
+        $this->assertStringNotContainsString('11/13/2026: 6000.00', $firstCsv, 'A row listed for the Batch filter only is not in the CSV.');
+    }
+
+    public function test_a_batch_amount_is_for_one_payable_and_never_more_than_its_balance(): void
+    {
+        $project = $this->project();
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560]);
+        $other = $this->transaction($project, ['payee' => 'supplier', 'amount' => -100]);
+        $user = $this->finance();
+
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id], 'date' => '2026-11-06', 'amount' => 5000])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['amount' => 'The batch amount cannot be more than the $4,560.00 still to pay on Rito Guzman.']);
+
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id, 't'.$other->id], 'date' => '2026-11-06', 'amount' => 50])
+            ->assertStatus(422);
+
+        $this->assertNull($labor->fresh()->pay_run_date);
+
+        // The whole balance typed in is the same as no amount.
+        $this->actingAs($user)
+            ->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id], 'date' => '2026-11-06', 'amount' => 4560])
+            ->assertOk();
+        $this->assertNull($labor->fresh()->pay_run_amount);
+
+        // Taking it out of the batch clears its amount too.
+        $this->actingAs($user)->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id], 'date' => '2026-11-06', 'amount' => 1000])->assertOk();
+        $this->actingAs($user)->postJson(route('transaction-portal.pay-run'), ['items' => ['t'.$labor->id], 'date' => null])->assertOk();
+        $this->assertNull($labor->fresh()->pay_run_date);
+        $this->assertNull($labor->fresh()->pay_run_amount);
+    }
+
+    public function test_removing_a_batch_payment_puts_the_payable_back_in_its_batch(): void
+    {
+        $project = $this->project();
+        $material = $this->invoice($project, 'material', 9000, '2026-10-01');
+        $user = $this->finance();
+
+        $this->actingAs($user)->postJson(route('transaction-portal.pay-run'), ['items' => ['i'.$material->id], 'date' => '2026-11-06', 'amount' => 3000])->assertOk();
+        $this->actingAs($user)->postJson(route('transaction-portal.settle'), ['items' => ['i'.$material->id], 'date' => '2026-11-04'])->assertOk();
+
+        $material->refresh();
+        $this->assertEquals(3000, (float) $material->settled_amount);
+        $this->assertNull($material->pay_run_date);
+        $payment = $material->payments()->sole();
+        $this->assertSame('2026-11-06', $payment->pay_run_date->toDateString());
+
+        $this->actingAs($user)->postJson(route('transaction-portal.remove-payment'), ['payment' => $payment->id])->assertOk();
+
+        $material->refresh();
+        $this->assertSame('Open', $material->status);
+        $this->assertSame('2026-11-06', $material->pay_run_date->toDateString());
+        $this->assertEquals(3000, (float) $material->pay_run_amount);
+    }
+
     public function test_several_expected_payments_can_be_received_at_once(): void
     {
         $project = $this->project();
@@ -657,10 +790,10 @@ class TransactionPortalTest extends TestCase
         $found = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.search', ['q' => 'Deposit']))->json('rows'))->keyBy('id');
         $this->assertTrue($found['t'.$deposit->id]['twin']);
 
-        // And the CSV says it, in its last column.
+        // And the CSV says it, in its column before the two batch columns.
         $csv = $this->actingAs($this->finance())->get(route('transaction-portal.export', $this->week()))->streamedContent();
-        $this->assertStringContainsString(',"Same Amount"', $csv);
-        $this->assertStringContainsString(",Yes\n", $csv);
+        $this->assertStringContainsString(',"Same Amount","Batch Amount","Paid in Batches"', $csv);
+        $this->assertStringContainsString(",Yes,,\n", $csv);
 
         // With the copy gone, nothing is left to twin with.
         $deposit->delete();

@@ -26,6 +26,7 @@ class AccountTransaction extends Model
         'transaction_date',
         'due_date',
         'pay_run_date',
+        'pay_run_amount',
         'transaction_details',
         'status',
         'settled_amount',

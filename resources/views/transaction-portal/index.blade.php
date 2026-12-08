@@ -434,10 +434,33 @@
     const isOverdue = r => r.status === 'Open' && !!dueOf(r) && d(dueOf(r)) < TODAY;
     // Batch: payables picked to be paid on a day of the period shown (stored as payRun).
     // A batch hides and moves nothing; the Batch filter shows only the picked rows.
+    // A batch may take only part of a payable's balance (batchAmount). Each payment
+    // made in a batch keeps the batch's day (payments[].batch), so a payable paid
+    // across two batches shows under both; once its batch part is paid, an open row
+    // leaves the batch. Rows marked batchOnly are on the board for the Batch filter only.
     const inPeriod = s => { const [a, b] = range(), x = d(s); return x >= a && x <= b; };
-    const inPayRun = r => !!r.payRun && inPeriod(r.payRun);
-    const runChip = r => r.payRun && r.status === 'Open' && (inPeriod(r.payRun) || d(r.payRun) >= TODAY)
-        ? '<span class="chip run">Batch ' + us(r.payRun) + '</span>' : '';
+    const batchPays = r => (r.payments || []).filter(p => p.batch && inPeriod(p.batch));
+    const plannedIn = r => r.status === 'Open' && !!r.payRun && inPeriod(r.payRun);
+    const planned = r => r.batchAmount != null ? Number(r.batchAmount) : Number(r.amount);
+    const inPayRun = r => (!!r.payRun && inPeriod(r.payRun)) || batchPays(r).length > 0;
+    // What the batches of the period pay on a row: the part still planned, plus what
+    // was paid in them (a row paid in a batch before payments kept their batch: all of it).
+    const batchPaid = r => batchPays(r).length ? sum(batchPays(r))
+        : (r.status === 'Closed' && r.payRun && inPeriod(r.payRun) ? Number(r.amount) : 0);
+    const batchFigure = r => (plannedIn(r) ? planned(r) : 0) + batchPaid(r);
+    const batchView = () => S.status === 'payrun' && !allDates();
+    // The Batch filter shows each payable's batch figure; everything else its own amount.
+    const amt = r => batchView() && B[r.b].kind === 'out' ? batchFigure(r) : Number(r.amount);
+    const sumShown = list => list.reduce((t, r) => t + amt(r), 0);
+    // Under the Batch filter, a payable whose batch part is paid reads as done.
+    const batchDone = r => batchView() && B[r.b].kind === 'out' && !plannedIn(r);
+    // What one tick in the bulk bar pays: a batched payable's part, else the balance.
+    const payNow = r => B[r.b].kind === 'out' && r.status === 'Open' && r.payRun ? planned(r) : Number(r.amount);
+    const sumPayNow = list => list.reduce((t, r) => t + payNow(r), 0);
+    const partOf = r => r.batchAmount != null && Number(r.batchAmount) < Number(r.amount) - 0.005;
+    const runChip = r => (r.payRun && r.status === 'Open' && (inPeriod(r.payRun) || d(r.payRun) >= TODAY)
+        ? '<span class="chip run">Batch ' + us(r.payRun) + (partOf(r) ? ' · ' + money(r.batchAmount) + ' of ' + money(r.amount) : '') + '</span>' : '') +
+        batchPays(r).map(p => '<span class="chip run" title="Paid on ' + us(p.date) + '">Paid ' + money(p.amount) + ' in batch ' + us(p.batch) + '</span>').join('');
     // The next Friday from today (today when it is Friday): the default batch day.
     const nextFriday = () => addDays(TODAY, (5 - TODAY.getDay() + 7) % 7);
 
@@ -461,7 +484,8 @@
     const allDates = () => S.all || dupMode();
     // The sales rep is searchable on Commission Payable only (r.rep is set on those rows alone).
     const matches = (r, q) => [r.project, r.partner, r.sub, r.finance, r.milestone, r.invoiceNo, r.file, r.payee, r.rep].join(' ').toLowerCase().includes(q.toLowerCase());
-    function passes(r) {
+    function passes(r, keepBatchOnly) {
+        if (r.batchOnly && !keepBatchOnly && S.status !== 'payrun') return false;
         if (S.fin && r.finance !== S.fin) return false;
         // In "All time" the server already searched (more fields than this), so do not filter again.
         if (S.q && !S.all && !matches(r, S.q)) return false;
@@ -554,6 +578,7 @@
         const steps = list.map((p, i) => {
             run += p.amount;
             return '<li><div class="s-main"><b>' + money(p.amount) + '</b><span class="s-sub">' + (list.length > 1 ? 'Payment ' + (i + 1) + ' · ' : '') + us(p.date) +
+                (p.batch ? ' · Batch ' + us(p.batch) : '') +
                 (p.by ? ' · by ' + esc(p.by) : '') + ' · ' + money(run) + ' of ' + money(r.total) + '</span></div>' +
                 (p.id ? '<button type="button" class="link-btn" data-act="unpay" data-pid="' + p.id + '">Remove</button>' : '<span></span>') + '</li>';
         }).join('');
@@ -586,10 +611,10 @@
     const COLS = {
         ear: [['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Expected Receivable Date', r => us(r.expected)], ['Amount', r => money(r.amount), 'num'], ['Status', r => (chip(r) || statusChip(r)) + twinChip(r)]],
         aar: [['Sales Partner', r => txt(r.partner)], ['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Actual Received Amount', r => money(r.amount), 'num'], ['Date Received', r => us(r.received)], ['Status', r => statusChip(r) + twinChip(r)]],
-        com: [['Project Name', link], ['Sales Partner', r => txt(r.partner)], ['Sales Rep', r => txt(r.rep)], ['Payment Received Date', r => us(r.paymentReceived)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
-        lab: [['Project Name', link], ['Sub-Contractor', r => txt(r.sub)], ['Inspection Approval Date', r => us(r.inspection)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
-        mat: [['Project Name', link], ['Invoice Date', r => us(r.invoiceDate)], ['Invoice Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
-        oth: [['Project Name', link], ['Payee', r => txt(r.payee)], ['Milestone', r => txt(r.milestone)], ['Date', r => us(r.date)], ['Payable Amount', r => money(r.amount), 'num'], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]]
+        com: [['Project Name', link], ['Sales Partner', r => txt(r.partner)], ['Sales Rep', r => txt(r.rep)], ['Payment Received Date', r => us(r.paymentReceived)], ['Payable Amount', r => money(amt(r)), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        lab: [['Project Name', link], ['Sub-Contractor', r => txt(r.sub)], ['Inspection Approval Date', r => us(r.inspection)], ['Payable Amount', r => money(amt(r)), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        mat: [['Project Name', link], ['Invoice Date', r => us(r.invoiceDate)], ['Invoice Amount', r => money(amt(r)), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        oth: [['Project Name', link], ['Payee', r => txt(r.payee)], ['Milestone', r => txt(r.milestone)], ['Date', r => us(r.date)], ['Payable Amount', r => money(amt(r)), 'num'], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]]
     };
 
     // Rows that take a tick box: every payable, and Expected AR (bulk "Mark as received").
@@ -597,13 +622,13 @@
     const canPick = b => b === 'ear' || B[b].kind === 'out' || (b === 'aar' && !!CFG.canDelete);
     function pick(r) {
         if (!canPick(r.b)) return '';
-        if (r.status !== 'Open' && r.b !== 'aar') return '<span class="paid-mark" aria-hidden="true">✓</span>';
+        if ((r.status !== 'Open' && r.b !== 'aar') || batchDone(r)) return '<span class="paid-mark" aria-hidden="true">✓</span>';
         return '<input type="checkbox" class="pick" data-id="' + esc(r.id) + '"' + (S.sel.has(r.id) ? ' checked' : '') + ' aria-label="Select ' + esc(r.project) + ' ' + B[r.b].short + '">';
     }
     function itemHTML(r) {
-        return '<div class="item' + (r.status === 'Open' ? '' : ' closed') + (isOverdue(r) ? ' late' : '') + '">' + pick(r) +
+        return '<div class="item' + (r.status === 'Open' && !batchDone(r) ? '' : ' closed') + (isOverdue(r) && !batchDone(r) ? ' late' : '') + '">' + pick(r) +
             '<button type="button" class="main" data-open="' + esc(r.id) + '">' +
-            '<span class="l1"><span class="proj">' + esc(r.project) + '</span><span class="amt">' + money(r.amount) + '</span></span>' +
+            '<span class="l1"><span class="proj">' + esc(r.project) + '</span><span class="amt">' + money(amt(r)) + '</span></span>' +
             '<span class="meta">' + meta(r) + '</span>' + twinLine(r) +
             '<span class="chips">' + chip(r) + runChip(r) + (r.b !== 'aar' ? statusChip(r) : '') + twinChip(r) + '</span></button></div>';
     }
@@ -624,7 +649,10 @@
     }
     function renderLane(b) {
         const L = lane(b);
-        const open = sum(L.all.filter(r => r.status === 'Open'));
+        // Under the Batch filter, what is unpaid is the batch part still planned.
+        const open = batchView() && B[b].kind === 'out'
+            ? L.all.filter(plannedIn).reduce((t, r) => t + planned(r), 0)
+            : sum(L.all.filter(r => r.status === 'Open'));
         let body = '';
         if (L.carry.length) {
             body += '<p class="sect carry">Earlier, still open · ' + L.carry.length + '</p>' + L.carry.map(itemHTML).join('');
@@ -634,7 +662,7 @@
         if (!L.all.length) body += '<p class="empty">' + emptyText() + '</p>';
         $('lc-' + b).textContent = L.all.length;
         $('lb-' + b).innerHTML = body;
-        $('lf-' + b).innerHTML = '<span>Total</span><strong>' + money(sum(L.all)) + '</strong>' +
+        $('lf-' + b).innerHTML = '<span>Total</span><strong>' + money(sumShown(L.all)) + '</strong>' +
             (b === 'aar' ? '' : '<small>' + (b === 'ear' ? 'Still expected ' : 'Unpaid ') + money(open) + '</small>');
     }
 
@@ -672,18 +700,24 @@
             tiles.push('<div class="tile"><span class="k"><span class="dot in"></span>Accounts Receivable Due This ' + (S.mode === 'month' ? 'Month' : 'Week') + '</span><span class="v">' + money(sum(openOf('ear'))) + '</span><span class="s">' + plural(openOf('ear').length, 'payment') + ' still to arrive</span></div>');
         }
         if (has('aar')) {
-            const due = sum(PAYABLES.flatMap(openOf));
+            // Under the Batch filter a payable owes only its batch part still to pay.
+            const owed = list => batchView() ? list.reduce((t, r) => t + (plannedIn(r) ? planned(r) : 0), 0) : sum(list);
+            const due = owed(PAYABLES.flatMap(openOf));
             tiles.push('<div class="tile"><span class="k"><span class="dot in"></span>Received</span><span class="v">' + money(sum(L.aar.inRange)) + '</span><span class="s">' + plural(L.aar.inRange.length, 'deposit') + ' in this ' + S.mode + '</span></div>');
-            tiles.push('<div class="tile"><span class="k"><span class="dot out"></span>Payables due</span><span class="v">' + money(due) + '</span><span class="s">Commission ' + money(sum(openOf('com'))) + ' · Labor ' + money(sum(openOf('lab'))) + ' · Material ' + money(sum(openOf('mat'))) + ' · Other ' + money(sum(openOf('oth'))) + '</span></div>');
+            tiles.push('<div class="tile"><span class="k"><span class="dot out"></span>Payables due</span><span class="v">' + money(due) + '</span><span class="s">Commission ' + money(owed(openOf('com'))) + ' · Labor ' + money(owed(openOf('lab'))) + ' · Material ' + money(owed(openOf('mat'))) + ' · Other ' + money(owed(openOf('oth'))) + '</span></div>');
             // Net = cash received in the period minus what is still owed out.
             const net = sum(L.aar.inRange) - due;
             tiles.push('<div class="tile net"><span class="k"><span class="dot acc"></span>Net position</span><span class="v' + (net < 0 ? ' neg' : '') + '">' + (net < 0 ? '−' : '') + money(Math.abs(net)) + '</span><span class="s">' + lateLine + '</span></div>');
             // The batch: what is planned to go out in this period. Nothing else moved.
-            const run = PAYABLES.filter(has).flatMap(b => L[b].all.filter(inPayRun));
+            // A batch may hold only part of a payable; what it already paid comes from the payments.
+            const run = rows.filter(r => has(r.b) && PAYABLES.includes(r.b) && inPayRun(r) && passes(r, true));
             if (run.length) {
-                const toPay = run.filter(r => r.status === 'Open'), paid = run.length - toPay.length;
-                const runDays = [...new Set(run.map(r => r.payRun))].sort();
-                tiles.push('<div class="tile"><span class="k"><span class="dot out"></span>Batch ' + (runDays.length === 1 ? us(runDays[0]) : '') + '</span><span class="v">' + money(sum(toPay)) + '</span><span class="s">' + plural(toPay.length, 'payable') + ' to pay' + (paid ? ' · ' + paid + ' paid' : '') + '. Choose Batch in the filter to see only these.</span></div>');
+                const toPay = run.filter(plannedIn), done = run.filter(r => batchPaid(r) > 0);
+                const paidSum = done.reduce((t, r) => t + batchPaid(r), 0), toPaySum = toPay.reduce((t, r) => t + planned(r), 0);
+                const runDays = [...new Set(run.flatMap(r => (r.payRun && inPeriod(r.payRun) ? [r.payRun] : []).concat(batchPays(r).map(p => p.batch))))].sort();
+                tiles.push('<div class="tile"><span class="k"><span class="dot out"></span>Batch ' + (runDays.length === 1 ? us(runDays[0]) : '') + '</span><span class="v">' + money(toPaySum + paidSum) + '</span><span class="s">' +
+                    (toPay.length ? money(toPaySum) + ' to pay on ' + plural(toPay.length, 'payable') : 'Nothing left to pay') +
+                    (done.length ? ' · ' + money(paidSum) + ' paid on ' + plural(done.length, 'payable') : '') + '. Choose Batch in the filter to see only these.</span></div>');
             }
         }
         if (tiles.length < 2) tiles.push('<div class="tile"><span class="k"><span class="dot acc"></span>Overdue</span><span class="v">' + money(sum(late)) + '</span><span class="s">' + lateLine + '</span></div>');
@@ -694,11 +728,11 @@
     function renderTable() {
         $('tabs').innerHTML = SECTIONS.map(b => {
             const L = lane(b);
-            return '<button type="button" role="tab" class="tp-tab" data-tab="' + b + '" aria-selected="' + (S.tab === b) + '"><b><span class="dot ' + B[b].kind + '"></span>' + B[b].short + ' · ' + L.all.length + '</b><small>' + money(sum(L.all)) + '</small></button>';
+            return '<button type="button" role="tab" class="tp-tab" data-tab="' + b + '" aria-selected="' + (S.tab === b) + '"><b><span class="dot ' + B[b].kind + '"></span>' + B[b].short + ' · ' + L.all.length + '</b><small>' + money(sumShown(L.all)) + '</small></button>';
         }).join('');
         const b = S.tab, cols = COLS[b], L = lane(b), out = canPick(b);
         const amtIdx = cols.findIndex(c => c[2] === 'num');
-        const tr = r => '<tr class="' + (r.status === 'Open' ? '' : 'closed') + '">' + (out ? '<td>' + pick(r) + '</td>' : '') + cols.map(c => '<td class="' + (c[2] || '') + '">' + c[1](r) + '</td>').join('') + '</tr>';
+        const tr = r => '<tr class="' + (r.status === 'Open' && !batchDone(r) ? '' : 'closed') + '">' + (out ? '<td>' + pick(r) + '</td>' : '') + cols.map(c => '<td class="' + (c[2] || '') + '">' + c[1](r) + '</td>').join('') + '</tr>';
         const span = cols.length + (out ? 1 : 0);
         let body = '';
         if (L.carry.length) body += '<tr class="group"><td colspan="' + span + '">Earlier, still open · ' + L.carry.length + '</td></tr>' + L.carry.map(tr).join('') + (L.inRange.length ? '<tr class="group plain"><td colspan="' + span + '">In this ' + S.mode + '</td></tr>' : '');
@@ -706,7 +740,7 @@
         if (!L.all.length) body = '<tr><td colspan="' + span + '" style="text-align:center;color:var(--muted);padding:28px">' + emptyText() + '</td></tr>';
         const lead = amtIdx + (out ? 1 : 0);
         $('tbl').innerHTML = '<thead><tr>' + (out ? '<th><span class="tp-sr">Select</span></th>' : '') + cols.map(c => '<th class="' + (c[2] || '') + '">' + c[0] + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody>' +
-            '<tfoot><tr><td colspan="' + lead + '">Total</td><td class="num">' + money(sum(L.all)) + '</td><td colspan="' + (span - lead - 1) + '"></td></tr></tfoot>';
+            '<tfoot><tr><td colspan="' + lead + '">Total</td><td class="num">' + money(sumShown(L.all)) + '</td><td colspan="' + (span - lead - 1) + '"></td></tr></tfoot>';
         const tq = $('tq');
         tq.placeholder = 'Search ' + B[b].short + '…';
         if (document.activeElement !== tq) tq.value = S.laneQ[b] || '';
@@ -714,7 +748,7 @@
 
     function renderBulk() {
         const bar = $('bulk');
-        const picked = [...S.sel].map(byId).filter(r => r && r.status === 'Open');
+        const picked = [...S.sel].map(byId).filter(r => r && r.status === 'Open' && !batchDone(r));
         const dels = receivedPicked();
         if (!picked.length && !dels.length) { bar.hidden = true; bar.innerHTML = ''; return; }
         // Money in (Expected AR payments) and money out (payables) are counted apart;
@@ -725,14 +759,15 @@
         const keepRun = $('bulk-run-date') ? $('bulk-run-date').value : iso(nextFriday());
         const what = [
             ins.length ? plural(ins.length, 'payment') + ' · <span class="mono">' + money(sum(ins)) + '</span>' : '',
-            outs.length ? plural(outs.length, 'payable') + ' · <span class="mono">' + money(sum(outs)) + '</span>' : '',
+            outs.length ? plural(outs.length, 'payable') + ' · <span class="mono">' + money(sumPayNow(outs)) + '</span>' +
+                (outs.some(r => r.payRun && partOf(r)) ? ' <small>(batch part of ' + plural(outs.filter(r => r.payRun && partOf(r)).length, 'payable') + ')</small>' : '') : '',
             dels.length ? plural(dels.length, 'received payment') + ' · <span class="mono">' + money(sum(dels)) + '</span>' : ''
         ].filter(Boolean).join(' and ');
         bar.hidden = false;
         bar.innerHTML = '<span>' + what + ' selected</span>' +
             (outs.length
                 ? '<label for="bulk-run-date">Batch <input type="date" id="bulk-run-date" min="' + iso(TODAY) + '" value="' + esc(keepRun) + '"></label>' +
-                  '<button type="button" class="tp-btn" id="bulk-run">Add to batch</button>' +
+                  '<button type="button" class="tp-btn" id="bulk-run" title="Puts each one’s whole balance in the batch. For part of a balance, open the payable.">Add to batch</button>' +
                   (outs.some(r => r.payRun) ? '<button type="button" class="link-btn" id="bulk-unrun">Remove from batch</button>' : '')
                 : '') +
             (picked.length
@@ -832,7 +867,8 @@
     function renderDrawer() {
         const r = byId(S.drawer); if (!r) return;
         const info = B[r.b], out = info.kind === 'out', open = r.status === 'Open';
-        const fields = COLS[r.b].map(c => '<dt>' + c[0] + '</dt><dd>' + (c[0] === 'Project Name' ? esc(r.project) : c[1](r)) + '</dd>');
+        // The drawer always gives the payable's own amount, also under the Batch filter.
+        const fields = COLS[r.b].map(c => '<dt>' + c[0] + '</dt><dd>' + (c[0] === 'Project Name' ? esc(r.project) : c[2] === 'num' ? money(r.amount) : c[1](r)) + '</dd>');
         if (r.milestone && !COLS[r.b].some(c => c[0] === 'Milestone')) fields.splice(1, 0, '<dt>Milestone</dt><dd>' + esc(r.milestone) + '</dd>');
         if (r.details) fields.push('<dt>Details</dt><dd>' + esc(r.details) + '</dd>');
         // A finance milestone: what released it to Expected AR, and when its email went.
@@ -848,14 +884,25 @@
                 '<div class="field"><label for="st-date">Date received</label><input id="st-date" type="date" value="' + iso(TODAY) + '" required></div></div>' +
                 lastBox + '<div><button class="tp-btn primary" type="submit">Record payment</button></div></form>';
         } else if (out && open) {
-            extra += '<form class="box" id="settle-form"><h4>Record payment</h4><p>Enter what went out and the day. Less than the ' + money(r.amount) + ' ' + (r.paid > 0 ? 'balance' : 'due') + ' is a part payment: it stays open for the rest.</p>' +
-                '<div class="row2"><div class="field"><label for="st-amt">Amount paid</label><input id="st-amt" type="number" step="0.01" min="0.01" value="' + Number(r.amount).toFixed(2) + '" required></div>' +
+            // In a batch, the payment offered is the batch's part; recorded, it is that batch's payment.
+            const inRun = !!r.payRun;
+            extra += '<form class="box" id="settle-form"><h4>Record payment</h4><p>Enter what went out and the day. Less than the ' + money(r.amount) + ' ' + (r.paid > 0 ? 'balance' : 'due') + ' is a part payment: it stays open for the rest.' +
+                (inRun ? ' It is recorded as paid in the ' + us(r.payRun) + ' batch' + (partOf(r) ? ' (which holds ' + money(r.batchAmount) + ' of it)' : '') + '; whatever is left leaves the batch, ready for a later one.' : '') + '</p>' +
+                '<div class="row2"><div class="field"><label for="st-amt">Amount paid</label><input id="st-amt" type="number" step="0.01" min="0.01" value="' + planned(r).toFixed(2) + '" required></div>' +
                 '<div class="field"><label for="st-date">Date paid</label><input id="st-date" type="date" value="' + iso(TODAY) + '" required></div></div>' +
                 lastBox + '<div><button class="tp-btn primary" type="submit">Record payment</button></div></form>';
+            const runFields = (day, part) =>
+                '<div class="row2"><div class="field"><label for="run-date">Pay on</label><input id="run-date" type="date" min="' + iso(TODAY) + '" value="' + day + '"></div>' +
+                '<div class="field"><label for="run-amt">Amount in this batch</label><input id="run-amt" type="number" step="0.01" min="0.01" max="' + Number(r.amount).toFixed(2) + '" value="' + Number(part).toFixed(2) + '"></div></div>' +
+                '<small>Less than the ' + money(r.amount) + ' balance puts only that part in the batch; the rest stays open for a later batch.</small>';
             extra += r.payRun && d(r.payRun) >= TODAY
-                ? '<div class="box"><h4>In the batch for ' + us(r.payRun) + '</h4><p>Take it out if it will not be paid with this batch. Nothing else changes.</p><div><button type="button" class="tp-btn" data-act="unrun">Remove from batch</button></div></div>'
-                : '<div class="box"><h4>Batch</h4><p>Plan to pay it on this day. Nothing else on the board moves; choose Batch in the filter to see only the batch.</p>' +
-                    '<div class="field"><label for="run-date">Pay on</label><input id="run-date" type="date" min="' + iso(TODAY) + '" value="' + iso(nextFriday()) + '"></div>' +
+                ? '<div class="box"><h4>In the batch for ' + us(r.payRun) + ' · ' + money(planned(r)) + '</h4><p>' +
+                    (partOf(r) ? money(r.batchAmount) + ' of the ' + money(r.amount) + ' balance. ' : 'The whole balance. ') +
+                    'Change the day or the amount, or take it out if it will not be paid with this batch. Nothing else changes.</p>' +
+                    runFields(r.payRun, planned(r)) +
+                    '<div><button type="button" class="tp-btn" data-act="run">Update batch</button> <button type="button" class="link-btn" data-act="unrun">Remove from batch</button></div></div>'
+                : '<div class="box"><h4>Batch</h4><p>Plan to pay it, or part of it, on this day. Nothing else on the board moves; choose Batch in the filter to see only the batch.</p>' +
+                    runFields(iso(nextFriday()), r.amount) +
                     '<div><button type="button" class="tp-btn" data-act="run">Add to batch</button></div></div>';
         }
         if (r.file) extra += '<div class="box"><h4>Invoice file</h4><span class="file">📄 ' + esc(r.file) + '</span><p>Uploaded on the project’s Invoices tab.</p></div>';
@@ -1056,12 +1103,13 @@
             const ins = list.filter(r => r.b === 'ear'), outs = list.filter(r => r.b !== 'ear');
             const part = (json.partial || [])[0];
             let msg = single && part
-                ? 'Part payment of ' + money(amount) + ' recorded for ' + single.project + ' · ' + money(part.balance) + ' still ' + (single.b === 'ear' ? 'to come' : 'to pay') + '.'
+                ? 'Part payment of ' + money(amount != null ? amount : payNow(single)) + ' recorded for ' + single.project +
+                    (amount == null && single.payRun ? ' in the ' + us(single.payRun) + ' batch' : '') + ' · ' + money(part.balance) + ' still ' + (single.b === 'ear' ? 'to come' : 'to pay') + '.'
                 : single && single.b === 'ear'
                 ? 'Payment recorded for ' + single.project + '.'
                 : [
                     ins.length ? plural(ins.length, 'payment') + ' recorded as received · ' + money(sum(ins)) : '',
-                    outs.length ? plural(outs.length, 'payable') + ' marked paid · ' + money(sum(outs)) : ''
+                    outs.length ? plural(outs.length, 'payable') + ' paid · ' + money(single && amount != null ? amount : sumPayNow(outs)) : ''
                 ].filter(Boolean).join('; ') + '.';
             (json.commissions || []).forEach(c => { msg += ' Commission payable raised: ' + money(c.amount) + ', due ' + us(c.due) + '.'; });
             ids.forEach(id => S.sel.delete(id));
@@ -1090,14 +1138,20 @@
     }
 
     // Put payables in the batch for `date`, or take them out (date null).
-    async function payRun(ids, date, button) {
+    // `amount` (one payable, from the drawer) puts only that part of its balance in.
+    async function payRun(ids, date, button, amount) {
         if (button) button.disabled = true;
         try {
-            const json = await post(CFG.payRunUrl, { items: ids, date: date });
+            const body = { items: ids, date: date };
+            if (amount != null) body.amount = amount;
+            const json = await post(CFG.payRunUrl, body);
+            const one = ids.length === 1 ? byId(ids[0]) : null;
             ids.forEach(id => S.sel.delete(id));
             closeDrawer();
             toast(date
-                ? plural(json.updated, 'payable') + ' added to the ' + us(date) + ' batch.'
+                ? (one && amount != null && amount < Number(one.amount) - 0.005
+                    ? money(amount) + ' of ' + one.project + ' (balance ' + money(one.amount) + ') added to the ' + us(date) + ' batch.'
+                    : plural(json.updated, 'payable') + ' added to the ' + us(date) + ' batch.')
                 : plural(json.updated, 'payable') + ' taken out of the batch.');
             await load();
         } catch (err) {
@@ -1139,7 +1193,7 @@
         if (t.id === 'bulk-paid') {
             const date = $('bulk-date').value;
             if (!date) { toast('Choose the date they were received or paid.'); return; }
-            settle([...S.sel].filter(id => (byId(id) || {}).status === 'Open'), date, null, t); return;
+            settle([...S.sel].filter(id => { const r = byId(id); return r && r.status === 'Open' && !batchDone(r); }), date, null, t); return;
         }
         if (t.id === 'bulk-run') {
             const date = $('bulk-run-date').value;
@@ -1152,9 +1206,12 @@
         const act = t.dataset.act;
         if (act === 'close') closeDrawer();
         else if (act === 'run') {
-            const date = $('run-date').value;
+            const date = $('run-date').value, r = byId(S.drawer);
+            const part = $('run-amt') ? parseFloat($('run-amt').value) : NaN;
             if (!date) { toast('Choose the day of the batch.'); return; }
-            payRun([S.drawer], date, t);
+            if (!(part > 0)) { toast('Enter the amount to pay in this batch.'); return; }
+            if (r && part > Number(r.amount) + 0.005) { toast('The batch amount cannot be more than the ' + money(r.amount) + ' balance.'); return; }
+            payRun([S.drawer], date, t, part);
         }
         else if (act === 'unrun') payRun([S.drawer], null, t);
         else if (act === 'delete') deleteReceived([S.drawer], t);

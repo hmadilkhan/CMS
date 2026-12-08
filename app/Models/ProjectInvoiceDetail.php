@@ -28,6 +28,7 @@ class ProjectInvoiceDetail extends Model
         'settled_amount',
         'settled_date',
         'pay_run_date',
+        'pay_run_amount',
         'notes',
         'file_name',
         'original_file_name',
@@ -65,6 +66,7 @@ class ProjectInvoiceDetail extends Model
         'settled_amount' => 'decimal:2',
         'settled_date' => 'date',
         'pay_run_date' => 'date',
+        'pay_run_amount' => 'decimal:2',
     ];
 
     public function project()

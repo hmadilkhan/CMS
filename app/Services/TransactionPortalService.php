@@ -10,7 +10,9 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The Transaction Portal's data: five sections, read for one period (a week or
@@ -112,6 +114,12 @@ class TransactionPortalService
      * Batch filter narrows the payable lanes to the picked rows. An open row
      * batched for a day in the period is listed in it even when it falls due
      * later, so the filter finds it.
+     *
+     * A row with a payment made in a batch of the period is listed too, so the
+     * Batch filter shows what each batch paid - also a week that is over, and
+     * a part payment whose row is still open. Such a row that the lane would
+     * not otherwise show carries `batchOnly`: the page shows it under the
+     * Batch filter only.
      */
     public function rows(User $user, Carbon $start, Carbon $end): array
     {
@@ -158,27 +166,30 @@ class TransactionPortalService
             $rows[] = $this->withReceivedHints($received->concat($legacy));
         }
 
+        $period = [$start->toDateString(), $end->toDateString()];
+
         if (in_array('com', $sections, true)) {
-            $rows[] = $this->payables($user, 'sales_partner', 'COALESCE(due_date, transaction_date)', $start, $end, $mode)
-                ->get()
-                ->map(fn ($t) => $this->commissionRow($t));
+            $found = $this->payables($user, 'sales_partner', 'COALESCE(due_date, transaction_date)', $start, $end, $mode)->get();
+            $rows[] = $this->withBatchPaid($found, $this->payableBase($user, 'sales_partner'), $period)
+                ->map(fn ($t) => $this->commissionRow($t) + ['batchOnly' => (bool) $t->batch_only]);
         }
 
         if (in_array('lab', $sections, true)) {
-            $rows[] = $this->payables($user, 'sub_contractor', 'COALESCE(due_date, transaction_date)', $start, $end, $mode)
-                ->with('invoice')
-                ->get()
-                ->map(fn ($t) => $this->laborRow($t));
+            $found = $this->payables($user, 'sub_contractor', 'COALESCE(due_date, transaction_date)', $start, $end, $mode)->with('invoice')->get();
+            $rows[] = $this->withBatchPaid($found, $this->payableBase($user, 'sub_contractor')->with('invoice'), $period)
+                ->map(fn ($t) => $this->laborRow($t) + ['batchOnly' => (bool) $t->batch_only]);
         }
 
         if (in_array('mat', $sections, true)) {
-            $rows[] = $this->materialInvoices($start, $end, $mode)->map(fn ($i) => $this->materialRow($i));
+            $found = $this->materialInvoices($start, $end, $mode);
+            $rows[] = $this->withBatchPaid($found, $this->materialBase(), $period)
+                ->map(fn ($i) => $this->materialRow($i) + ['batchOnly' => (bool) $i->batch_only]);
         }
 
         if (in_array('oth', $sections, true)) {
-            $rows[] = $this->payables($user, null, 'COALESCE(due_date, transaction_date)', $start, $end, $mode)
-                ->get()
-                ->map(fn ($t) => $this->otherRow($t));
+            $found = $this->payables($user, null, 'COALESCE(due_date, transaction_date)', $start, $end, $mode)->get();
+            $rows[] = $this->withBatchPaid($found, $this->payableBase($user, null), $period)
+                ->map(fn ($t) => $this->otherRow($t) + ['batchOnly' => (bool) $t->batch_only]);
         }
 
         return $this->withDuplicateHints($user, collect($rows)->flatten(1)->values())->all();
@@ -201,29 +212,58 @@ class TransactionPortalService
      * Put an open payable in the batch for `$date` (the day it is to be paid),
      * or take it out (null). A paid one keeps its batch, which is what it was
      * paid under. Stored as `pay_run_date` (the batch was called a pay run).
+     *
+     * `$amount` puts only that much of the balance in the batch
+     * (`pay_run_amount`); null, or the whole balance, = all of it. More than
+     * the balance is refused.
      */
-    public function setPayRun(AccountTransaction|ProjectInvoiceDetail $record, ?string $date): bool
+    public function setPayRun(AccountTransaction|ProjectInvoiceDetail $record, ?string $date, ?float $amount = null): bool
     {
         if ($record->status !== AccountTransaction::STATUS_OPEN) {
             return false;
         }
 
         $date = $date ? Carbon::parse($date)->toDateString() : null;
-        $record->update(['pay_run_date' => $date]);
+        $balance = $this->payments->balance($record);
+        $amount = $date && $amount !== null ? round($amount, 2) : null;
+
+        if ($amount !== null && $amount > $balance + 0.005) {
+            $name = $record->project?->project_name ?? self::MISC_LABEL;
+
+            throw ValidationException::withMessages([
+                'amount' => 'The batch amount cannot be more than the $'.number_format($balance, 2).' still to pay on '.$name.'.',
+            ]);
+        }
+
+        if ($amount !== null && $amount >= $balance - 0.005) {
+            $amount = null;
+        }
+
+        $record->update(['pay_run_date' => $date, 'pay_run_amount' => $amount]);
 
         $user = auth()->user();
         $what = $record instanceof ProjectInvoiceDetail ? 'material invoice' : 'account transaction';
+        $part = $amount !== null ? '$'.number_format($amount, 2).' of the $'.number_format($balance, 2).' balance of ' : '';
 
         activity($record instanceof ProjectInvoiceDetail ? 'ProjectInvoiceDetail' : 'AccountTransaction')
             ->performedOn($record)
             ->causedBy($user)
-            ->withProperties(['pay_run_date' => $date])
+            ->withProperties(['pay_run_date' => $date, 'pay_run_amount' => $amount, 'balance' => $balance])
             ->setEvent('updated')
             ->log(($user?->name ?? 'System').($date
-                ? " put the {$what} in the ".Carbon::parse($date)->format('m/d/Y').' batch from the Transaction Portal.'
+                ? " put {$part}the {$what} in the ".Carbon::parse($date)->format('m/d/Y').' batch from the Transaction Portal.'
                 : " took the {$what} out of the batch from the Transaction Portal."));
 
         return true;
+    }
+
+    /**
+     * What one tick in the bulk bar pays: the row's batch part while it is in
+     * a batch, otherwise its whole balance.
+     */
+    public function payNowAmount(AccountTransaction|ProjectInvoiceDetail $record): float
+    {
+        return $this->payments->batchAmount($record) ?? $this->payments->balance($record);
     }
 
     /**
@@ -978,14 +1018,7 @@ class TransactionPortalService
     {
         $period = [$start->toDateString(), $end->toDateString()];
 
-        return $this->transactions($user)
-            // null = every payee without a section of its own (no payee at all included).
-            ->when($payee, fn ($q) => $q->where('payee', $payee), fn ($q) => $q->where(function ($q) {
-                $q->whereNotIn('payee', self::OWN_SECTION_PAYEES)->orWhereNull('payee');
-            }))
-            ->where('amount', '<', 0)
-            // A Payable finance milestone waiting for its Email Trigger is not due yet.
-            ->where('awaiting_email_trigger', false)
+        return $this->payableBase($user, $payee)
             ->where(function ($q) use ($keyDate, $end, $period, $mode) {
                 $q->where(function ($q) use ($keyDate, $period) {
                     $q->where('status', AccountTransaction::STATUS_CLOSED)
@@ -1000,6 +1033,44 @@ class TransactionPortalService
                     });
                 }
             });
+    }
+
+    /** Every payable to `$payee` (null = the payees without a section of their own), any date. */
+    private function payableBase(User $user, ?string $payee): Builder
+    {
+        return $this->transactions($user)
+            // null = every payee without a section of its own (no payee at all included).
+            ->when($payee, fn ($q) => $q->where('payee', $payee), fn ($q) => $q->where(function ($q) {
+                $q->whereNotIn('payee', self::OWN_SECTION_PAYEES)->orWhereNull('payee');
+            }))
+            ->where('amount', '<', 0)
+            // A Payable finance milestone waiting for its Email Trigger is not due yet.
+            ->where('awaiting_email_trigger', false);
+    }
+
+    /** Every material invoice on a live project (or none), any date. */
+    private function materialBase(): Builder
+    {
+        return ProjectInvoiceDetail::query()
+            ->where('invoice_type', 'material')
+            ->tap(fn ($q) => $this->onLiveProjectOrNone($q, 'project_invoice_details.project_id'))
+            ->with(self::RELATIONS);
+    }
+
+    /**
+     * `$found` plus the rows of `$base` with a payment made in a batch of
+     * `$period` that `$found` does not already hold; those are marked
+     * `batch_only` (shown under the Batch filter only).
+     */
+    private function withBatchPaid(Collection $found, Builder $base, array $period): Collection
+    {
+        $extra = $base
+            ->whereHas('payments', fn ($q) => $q->whereBetween('pay_run_date', $period))
+            ->whereKeyNot($found->modelKeys())
+            ->get()
+            ->each(fn ($record) => $record->batch_only = true);
+
+        return $found->concat($extra);
     }
 
     /**
@@ -1017,10 +1088,7 @@ class TransactionPortalService
             $end->copy()->subDays($days)->toDateString(),
         ];
 
-        return ProjectInvoiceDetail::query()
-            ->where('invoice_type', 'material')
-            ->tap(fn ($q) => $this->onLiveProjectOrNone($q, 'project_invoice_details.project_id'))
-            ->with(self::RELATIONS)
+        return $this->materialBase()
             ->where(function ($q) use ($period, $invoicedFor, $mode) {
                 $q->where(function ($q) use ($period) {
                     $q->where('status', ProjectInvoiceDetail::STATUS_CLOSED)
@@ -1097,7 +1165,11 @@ class TransactionPortalService
             : $this->payments->fullAmount($record);
     }
 
-    /** What the drawer shows of a row's payments: total, paid so far, balance, and each payment. */
+    /**
+     * What the drawer shows of a row's payments: total, paid so far, balance,
+     * each payment (with the batch it went out in), and what the batch the
+     * row is in is to pay (`batchAmount`, null = not in a batch).
+     */
     private function paymentFields(AccountTransaction|ProjectInvoiceDetail $record): array
     {
         return [
@@ -1105,6 +1177,7 @@ class TransactionPortalService
             'paid' => $this->payments->paid($record),
             'balance' => $this->payments->balance($record),
             'payments' => $this->payments->history($record),
+            'batchAmount' => $this->payments->batchAmount($record),
         ];
     }
 

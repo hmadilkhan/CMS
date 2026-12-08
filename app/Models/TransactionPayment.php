@@ -20,12 +20,14 @@ class TransactionPayment extends Model
         'project_invoice_detail_id',
         'amount',
         'paid_on',
+        'pay_run_date',
         'created_by',
     ];
 
     protected $casts = [
         'amount' => 'decimal:2',
         'paid_on' => 'date',
+        'pay_run_date' => 'date',
     ];
 
     public function transaction()
