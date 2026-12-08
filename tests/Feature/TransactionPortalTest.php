@@ -819,6 +819,30 @@ class TransactionPortalTest extends TestCase
         $this->assertTrue($byPartner->contains('t'.$paidLongAgo->id));
     }
 
+    public function test_commission_payables_are_found_by_the_sales_rep(): void
+    {
+        $rep = User::factory()->create(['name' => 'Jordan Reyes', 'user_type_id' => 1]);
+        $project = $this->project('Sunrise Ridge');
+        $project->update(['sales_partner_user_id' => $rep->id]);
+        $other = $this->project('Yunjiao Guan'); // no rep
+
+        $commission = $this->transaction($project, ['payee' => 'sales_partner', 'amount' => -2063.08, 'transaction_date' => '2026-11-03', 'due_date' => '2026-11-05']);
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-11-03', 'due_date' => '2026-11-05']);
+        $expected = $this->transaction($project, ['transaction_date' => '2026-11-03']);
+        $otherCommission = $this->transaction($other, ['payee' => 'sales_partner', 'amount' => -10, 'transaction_date' => '2026-11-03', 'due_date' => '2026-11-05']);
+
+        // The board carries the rep on Commission Payable rows only.
+        $rows = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.data', $this->week()))->json('rows'))->keyBy('id');
+        $this->assertSame('Jordan Reyes', $rows['t'.$commission->id]['rep']);
+        $this->assertNull($rows['t'.$otherCommission->id]['rep']);
+        $this->assertArrayNotHasKey('rep', $rows['t'.$labor->id]);
+        $this->assertArrayNotHasKey('rep', $rows['t'.$expected->id]);
+
+        // The search finds the commission by the rep's name - and nothing else on that project.
+        $found = collect($this->actingAs($this->finance())->getJson(route('transaction-portal.search', ['q' => 'reyes']))->assertOk()->json('rows'))->pluck('id');
+        $this->assertEquals(['t'.$commission->id], $found->all());
+    }
+
     public function test_all_time_search_keeps_to_the_sections_the_user_may_see(): void
     {
         $project = $this->project();

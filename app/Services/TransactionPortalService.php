@@ -72,6 +72,7 @@ class TransactionPortalService
         'project.customer.finances.finance',
         'project.customer.salespartner',
         'project.customer.subContractor',
+        'project.salesPartnerUser:id,name',
         'payments.creator:id,name',
     ];
 
@@ -277,7 +278,10 @@ class TransactionPortalService
                     ->orWhere('transaction_details', 'like', $like)
                     ->orWhereHas('project', fn ($p) => $this->projectMatches($p, $like))
                     ->when(mb_stripos(self::MISC_LABEL, $q) !== false, fn ($w) => $w->orWhereNull('account_transactions.project_id'))
-                    ->orWhereHas('invoice', fn ($i) => $i->where('original_file_name', 'like', $like));
+                    ->orWhereHas('invoice', fn ($i) => $i->where('original_file_name', 'like', $like))
+                    // The sales rep (the project's Sales Partner User), Commission Payable only.
+                    ->orWhere(fn ($c) => $c->where('payee', 'sales_partner')->where('amount', '<', 0)
+                        ->whereHas('project.salesPartnerUser', fn ($u) => $u->where('name', 'like', $like)));
 
                 if ($payees) {
                     $w->orWhereIn('payee', $payees);
@@ -1109,6 +1113,7 @@ class TransactionPortalService
         return $this->projectFields($t->project) + [
             'id' => 't'.$t->id,
             'b' => 'com',
+            'rep' => $t->project?->salesPartnerUser?->name,
             'milestone' => $t->milestone,
             'paymentReceived' => $this->date($t->transaction_date),
             'due' => $this->date($t->due_date),

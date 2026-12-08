@@ -456,7 +456,8 @@
     // Duplicates: brought from every date by the server, not from the week or month on screen.
     const dupMode = () => S.status === 'dup';
     const allDates = () => S.all || dupMode();
-    const matches = (r, q) => [r.project, r.partner, r.sub, r.finance, r.milestone, r.invoiceNo, r.file, r.payee].join(' ').toLowerCase().includes(q.toLowerCase());
+    // The sales rep is searchable on Commission Payable only (r.rep is set on those rows alone).
+    const matches = (r, q) => [r.project, r.partner, r.sub, r.finance, r.milestone, r.invoiceNo, r.file, r.payee, r.rep].join(' ').toLowerCase().includes(q.toLowerCase());
     function passes(r) {
         if (S.fin && r.finance !== S.fin) return false;
         // In "All time" the server already searched (more fields than this), so do not filter again.
@@ -567,7 +568,7 @@
             // stands in only for a row that has none (it stays in the drawer).
             case 'ear': return (r.milestone ? esc(r.milestone) : (r.misc ? txt(r.milestone) : txt(r.finance, 'No finance option'))) + ' · Expected ' + us(r.expected);
             case 'aar': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner') + ' · ' + txt(r.finance, 'No finance option')) + ' · Received ' + us(r.received);
-            case 'com': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner')) + ' · Payment rec’d ' + us(r.paymentReceived) + ' · Due ' + us(r.due);
+            case 'com': return (r.misc ? txt(r.milestone) : txt(r.partner, 'No sales partner') + (r.rep ? ' · Rep ' + esc(r.rep) : '')) + ' · Payment rec’d ' + us(r.paymentReceived) + ' · Due ' + us(r.due);
             case 'lab': return (r.misc ? txt(r.milestone) : txt(r.sub, 'No sub-contractor')) + ' · Inspection approved ' + us(r.inspection) + (r.due ? ' · Due ' + us(r.due) : '');
             case 'oth': return txt(r.payee, 'No payee') + (r.milestone ? ' · ' + esc(r.milestone) : '') + ' · Due ' + us(r.due);
             default: return 'Invoice ' + us(r.invoiceDate) + ' · Due ' + us(r.due);
@@ -579,7 +580,7 @@
     const COLS = {
         ear: [['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Expected Receivable Date', r => us(r.expected)], ['Amount', r => money(r.amount), 'num'], ['Status', r => (chip(r) || statusChip(r)) + twinChip(r)]],
         aar: [['Sales Partner', r => txt(r.partner)], ['Project Name', link], ['Finance Option', r => txt(r.finance)], ['Actual Received Amount', r => money(r.amount), 'num'], ['Date Received', r => us(r.received)], ['Status', r => statusChip(r) + twinChip(r)]],
-        com: [['Project Name', link], ['Sales Partner', r => txt(r.partner)], ['Payment Received Date', r => us(r.paymentReceived)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
+        com: [['Project Name', link], ['Sales Partner', r => txt(r.partner)], ['Sales Rep', r => txt(r.rep)], ['Payment Received Date', r => us(r.paymentReceived)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
         lab: [['Project Name', link], ['Sub-Contractor', r => txt(r.sub)], ['Inspection Approval Date', r => us(r.inspection)], ['Payable Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
         mat: [['Project Name', link], ['Invoice Date', r => us(r.invoiceDate)], ['Invoice Amount', r => money(r.amount), 'num'], ['Due Date', r => us(r.due)], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]],
         oth: [['Project Name', link], ['Payee', r => txt(r.payee)], ['Milestone', r => txt(r.milestone)], ['Date', r => us(r.date)], ['Payable Amount', r => money(r.amount), 'num'], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]]
@@ -612,7 +613,7 @@
             SECTIONS.map(b => '<section class="lane" aria-label="' + B[b].title + '"><header class="lane-head"><div class="lane-title"><span class="dot ' + B[b].kind + '"></span><h2>' + B[b].title + '</h2><span class="tp-count" id="lc-' + b + '">0</span>' +
                 (CREATABLE.includes(b) ? '<button type="button" class="lane-add" data-new="' + b + '" aria-label="Add to ' + B[b].title + '">+ New</button>' : '') + '</div>' +
                 '<p class="fields">' + B[b].fields + '</p>' +
-                '<input type="search" class="lane-search" data-lane="' + b + '" id="ls-' + b + '" placeholder="Search ' + B[b].short + '…" aria-label="Search ' + B[b].title + '"></header>' +
+                '<input type="search" class="lane-search" data-lane="' + b + '" id="ls-' + b + '" placeholder="Search ' + B[b].short + (b === 'com' ? ' or rep' : '') + '…" aria-label="Search ' + B[b].title + '"></header>' +
                 '<div class="lane-body" id="lb-' + b + '"><p class="empty">Loading…</p></div><footer class="lane-foot" id="lf-' + b + '"></footer></section>').join('');
     }
     function renderLane(b) {

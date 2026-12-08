@@ -137,6 +137,13 @@ table's) stay local filters on what is loaded.
   payee (by its label, so user-added payees are found), the labor/material
   invoice file name, and - when the search is a number (`$4,560` works) - the
   amount or the amount received / paid.
+- **Commission Payable is also found by the sales rep** (2026-12-08): the
+  project's Sales Partner User (`projects.sales_partner_user_id` →
+  `salesPartnerUser`), in both the top search (commission rows only - a rep's
+  name never brings up that project's AR, Labor or Material rows) and the
+  Commission lane's own box. Commission rows carry `rep`, shown on the card
+  ("Rep …") and as a Sales Rep column in the table. Other sections were
+  deliberately left out until the client asks for them.
 - At least 2 characters (422 otherwise). Newest first, at most
   `SEARCH_LIMIT` (200) rows; the tile says when there were more.
 - Results show per section with no week split, and open / pay / reopen / pay
