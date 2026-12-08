@@ -65,7 +65,7 @@ class TransactionPortalImportController extends Controller
         ], now()->addMinutes(self::CACHE_MINUTES));
 
         $needsChoice = collect($rows)->contains(fn ($r) => ! $r['project_id'] || $r['match'] === 'partial');
-        $projects = $needsChoice ? $this->importer->pickableProjects($user) : [];
+        $projects = $needsChoice ? $this->importer->pickableProjectLabels($user) : [];
 
         // Every project a row can end up on: matched, offered, or pickable.
         $projectIds = collect($rows)

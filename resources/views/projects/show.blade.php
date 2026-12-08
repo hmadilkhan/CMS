@@ -937,6 +937,47 @@
             width: 100%;
         }
 
+        /* Site Label + #code beside the name; other projects with the same name below. */
+        .project-site-chip {
+            display: inline-block;
+            vertical-align: middle;
+            margin-left: 0.6rem;
+            padding: 0.2rem 0.8rem;
+            border-radius: 999px;
+            background: #FDE7D3;
+            color: #7A3410;
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.4;
+            text-transform: none;
+            letter-spacing: 0;
+        }
+
+        .project-site-chip.is-code {
+            background: #F1F1F1;
+            color: #3B1A08;
+        }
+
+        .project-same-name {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.35rem 0.6rem;
+            margin-top: 0.6rem;
+            font-size: 0.9rem;
+            color: #5A260B;
+        }
+
+        .project-same-name a {
+            color: #C2601F;
+            font-weight: 600;
+        }
+
+        .project-same-name-lane {
+            color: var(--solen-muted);
+            margin-right: 0.4rem;
+        }
+
         .project-customer-address {
             margin: 0;
             color: var(--solen-warm-text);
@@ -2479,7 +2520,7 @@
                                         <div class="dropdown d-inline-block">
                                             <button class="project-title-status" type="button"
                                                 data-bs-toggle="dropdown" aria-expanded="false">
-                                                {{ $project->display_name }}
+                                                {{ $project->name_without_label }}
                                             </button>
                                             <ul class="dropdown-menu project-title-status-menu">
                                                 <li>
@@ -2500,8 +2541,12 @@
                                             </ul>
                                         </div>
                                     @else
-                                        {{ $project->display_name }}
+                                        {{ $project->name_without_label }}
                                     @endif
+                                    @if ($project->site_label)
+                                        <span class="project-site-chip">{{ $project->site_label }}</span>
+                                    @endif
+                                    <span class="project-site-chip is-code">#{{ $project->code }}</span>
                                 </h3>
                                 @if ($customerAddress)
                                     <p class="project-customer-address">{{ $customerAddress }}</p>
@@ -2514,6 +2559,16 @@
                                         <span>{{ $project->customer->email }}</span>
                                     @endif
                                 </div>
+                                @if (($sameNameProjects ?? collect())->isNotEmpty())
+                                    <div class="project-same-name">
+                                        <span>Same name:</span>
+                                        @foreach ($sameNameProjects as $other)
+                                            <a href="{{ route('projects.show', $other->id) }}">#{{ $other->code }}
+                                                {{ $other->display_name }}</a><span
+                                                class="project-same-name-lane">{{ $other->department?->name }}</span>
+                                        @endforeach
+                                    </div>
+                                @endif
                             </div>
                             <div class="project-stage-meta">
                                 <span class="project-days-badge">{{ $projectAgeDays }} Days in progress</span>

@@ -555,7 +555,7 @@ class CustomerProjectWorkflowTest extends TestCase
         $project = Project::where('customer_id', $old->id)->firstOrFail();
 
         $this->actingAs($admin)
-            ->post(route('customers.store'), [...$payload, 'email' => 'other.customer@example.com'])
+            ->post(route('customers.store'), [...$payload, 'last_name' => 'Other', 'email' => 'other.customer@example.com'])
             ->assertRedirect(route('customers.index'));
         $other = Customer::where('email', 'other.customer@example.com')->firstOrFail();
 
@@ -586,7 +586,7 @@ class CustomerProjectWorkflowTest extends TestCase
             ->post(route('customers.store'), [...$payload, 'email' => 'new.customer@example.com', 'finance_option_id' => $retired->id])
             ->assertSessionHasErrors(['finance_option_id' => 'This finance option has been deleted and can no longer be selected.']);
         $this->actingAs($admin)
-            ->put(route('customers.update', $other), [...$payload, 'email' => 'other.customer@example.com', 'finance_option_id' => $retired->id])
+            ->put(route('customers.update', $other), [...$payload, 'last_name' => 'Other', 'email' => 'other.customer@example.com', 'finance_option_id' => $retired->id])
             ->assertSessionHasErrors('finance_option_id');
         $this->assertSame($basics['financeOption']->id, (int) $other->fresh()->finances->finance_option_id);
     }

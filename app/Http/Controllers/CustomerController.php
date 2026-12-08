@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Services\AhjRegistryService;
 use App\Services\FinanceMilestoneService;
 use App\Services\ProjectAssignmentService;
+use App\Services\ProjectSiteLabelService;
 use App\Support\PhoneNumber;
 use App\Traits\MediaTrait;
 use Illuminate\Http\Request;
@@ -109,6 +110,7 @@ class CustomerController extends Controller
                 }
             }],
             'email' => 'required|email',
+            'site_label' => 'nullable|string|max:'.ProjectSiteLabelService::MAX_LENGTH,
             'panel_qty' => 'required|numeric',
             'sold_date' => 'required|date',
             'sales_partner_id' => 'required|exists:sales_partners,id',
@@ -328,6 +330,9 @@ class CustomerController extends Controller
     {
         $officeCost = OfficeCost::first();
         $request->validate($this->customerValidationRules($request));
+        $labels = app(ProjectSiteLabelService::class);
+        $siteLabel = $labels->labelForNewProject($request->first_name, $request->last_name, $request->site_label, $request->street);
+        $labels->validateLabel($request->first_name, $request->last_name, $siteLabel);
 
         try {
             DB::beginTransaction();
@@ -351,7 +356,8 @@ class CustomerController extends Controller
 
             $project = Project::create([
                 'customer_id' => $customer->id,
-                'project_name' => $request->first_name.'-'.$request->last_name,
+                'project_name' => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
+                'site_label' => $siteLabel !== '' ? $siteLabel : null,
                 'department_id' => 1,
                 'sub_department_id' => $subdepartment->id,
                 'description' => $request->notes,
@@ -445,6 +451,13 @@ class CustomerController extends Controller
         $this->authorizeCustomerAccess((int) $customer->id);
 
         $request->validate($this->customerValidationRules($request));
+        $labels = app(ProjectSiteLabelService::class);
+        $currentProject = $customer->project()->first();
+        $currentProjectId = $currentProject?->id;
+        // A request without the field (not from the edit form) keeps the label.
+        $siteLabel = trim((string) ($request->has('site_label') ? $request->site_label : $currentProject?->site_label));
+        // Editing never forces a label on an existing project (client decision).
+        $labels->validateLabel($request->first_name, $request->last_name, $siteLabel, $currentProjectId, required: false);
 
         try {
             DB::beginTransaction();
@@ -463,7 +476,8 @@ class CustomerController extends Controller
             $customer->update($this->customerData($request));
 
             $projectUpdate = [
-                'project_name' => $request->first_name.'-'.$request->last_name,
+                'project_name' => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
+                'site_label' => $siteLabel !== '' ? $siteLabel : null,
                 'description' => $request->notes,
                 'sales_partner_user_id' => $request->sales_partner_user_id,
                 'sub_contractor_user_id' => $request->sub_contractor_user_id,

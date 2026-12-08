@@ -168,6 +168,10 @@ Route::middleware('auth')->group(function () {
     // in the URL is no longer the only thing standing in front of them.
     // customers/create must be declared before the resource, or customers/{customer}
     // swallows it and the create screen 404s.
+    // The customer / intake forms' live duplicate check (name, email, phone).
+    // Declared before the resource for the same reason as customers/create; the
+    // controller holds the permission line (create or edit customer, or intake).
+    Route::get('customers/same-name-check', App\Http\Controllers\SameNameCheckController::class)->name('customers.same-name-check');
     Route::middleware('can:Create Customer')->group(function () {
         Route::get('customers/create', [CustomerController::class, 'create'])->name('customers.create');
         Route::post('customers', [CustomerController::class, 'store'])->name('customers.store');

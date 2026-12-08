@@ -282,6 +282,11 @@ class ProjectController extends Controller
             'zoneTabs' => app(ZoneService::class)->movableZones(),
             'zoneHistory' => app(ZoneService::class)->history($project),
             'movableZones' => app(ZoneService::class)->movableZones(),
+            // Other projects with this customer name that this user may open.
+            'sameNameProjects' => app(\App\Services\ProjectSiteLabelService::class)
+                ->sameName($project->customer?->first_name, $project->customer?->last_name, $project->id)
+                ->filter(fn (Project $other) => app(ProjectService::class)->canAccessProject($request->user(), (int) $other->id))
+                ->values(),
         ]);
     }
 
@@ -1537,6 +1542,11 @@ class ProjectController extends Controller
 
         if ($term === '') {
             return $query;
+        }
+
+        // Projects are shown as "#1590": let the number be typed that way too.
+        if (preg_match('/^#\s*(\d+)$/', $term, $m)) {
+            $term = $m[1];
         }
 
         $search = '%'.$term.'%';

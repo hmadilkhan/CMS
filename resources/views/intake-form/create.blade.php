@@ -188,6 +188,7 @@
                                 <div class="text-danger mt-2">{{ $message }}</div>
                             @enderror
                         </div>
+                        @include('customer.partials.site-label', ['value' => old('site_label'), 'colClass' => 'col-sm-4', 'labelClass' => 'premium-label', 'inputClass' => 'form-control premium-input'])
                     </div>
                 </div>
 
@@ -569,5 +570,6 @@
 
 @section('scripts')
     @include('partials.phone-mask')
+    @include('customer.partials.site-label-script')
     <script src="{{ asset('customer/create.js') }}?v={{ filemtime(public_path('customer/create.js')) }}"></script>
 @endsection

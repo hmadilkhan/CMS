@@ -45,6 +45,7 @@ return [
                 'sales_partner_user_id' => 'The user account of the sales partner/rep who sold this project.',
                 'sub_contractor_user_id' => 'The user account of the sub-contractor assigned to this project.',
                 'project_name' => 'The name/title of the project (usually the homeowner name).',
+                'site_label' => 'A few words that tell apart projects with the same customer name (e.g. "Oak Street", "Unit A", "ADU"). The project name ends with it: "First-Last - Site Label".',
                 'code' => 'The human-facing project code/number used to look the project up.',
                 'start_date' => 'Date work on the project started.',
                 'end_date' => 'Date the project work ended.',

@@ -52,6 +52,14 @@
         border-color: var(--solen-primary-border-stronger) !important;
     }
 
+    /* Site Label and #code under the name: what tells same-name projects apart. */
+    .project-site-line {
+        font-size: 12px;
+        font-weight: 600;
+        color: #A0582A;
+        margin-top: 2px;
+    }
+
     .days-badge {
         background: rgba(245, 158, 11, 0.1);
         backdrop-filter: blur(10px);
@@ -281,9 +289,11 @@
                                                 <img src="{{ $project->customer->salespartner->image != '' ? asset('storage/salespartners/' . $project->customer->salespartner->image) : asset('assets/images/profile_av.png') }}"
                                                     alt="" class="rounded-circle flex-shrink-0"
                                                     style="width: 45px; height: 45px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
-                                                <h5 class="mb-0 fw-bold ms-3 text-truncate"
-                                                    style="max-width: 150px; color: #050505;">
-                                                    {{ $project->display_name }}</h5>
+                                                <div class="ms-3 min-w-0">
+                                                    <h5 class="mb-0 fw-bold text-truncate" style="max-width: 150px; color: #050505;"
+                                                        title="{{ $project->display_name }}">{{ $project->name_without_label }}</h5>
+                                                    <div class="project-site-line text-truncate" style="max-width: 150px;">{{ $project->site_line }}</div>
+                                                </div>
                                             </div>
                                             <div class="d-flex align-items-center ms-2 flex-shrink-0">
                                                 <span class="days-badge">
@@ -463,9 +473,11 @@
                                                     <img src="{{ $project->customer->salespartner->image != '' ? asset('storage/salespartners/' . $project->customer->salespartner->image) : asset('assets/images/profile_av.png') }}"
                                                         alt="" class="rounded-circle flex-shrink-0"
                                                         style="width: 45px; height: 45px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
-                                                    <h5 class="mb-0 fw-bold ms-3 text-white text-truncate"
-                                                        style="max-width: 150px;">
-                                                        {{ $project->display_name }}</h5>
+                                                    <div class="ms-3 min-w-0">
+                                                        <h5 class="mb-0 fw-bold text-white text-truncate" style="max-width: 150px;"
+                                                            title="{{ $project->display_name }}">{{ $project->name_without_label }}</h5>
+                                                        <div class="project-site-line text-truncate" style="max-width: 150px;">{{ $project->site_line }}</div>
+                                                    </div>
                                                 </div>
                                                 <div class="d-flex align-items-center ms-2 flex-shrink-0">
                                                     <span class="days-badge">
@@ -593,9 +605,11 @@
                                                         <img src="{{ $project->customer->salespartner->image != '' ? asset('storage/salespartners/' . $project->customer->salespartner->image) : asset('assets/images/profile_av.png') }}"
                                                             alt="" class="rounded-circle flex-shrink-0"
                                                             style="width: 45px; height: 45px; object-fit: cover; border: 3px solid rgba(255,255,255,0.3);">
-                                                        <h5 class="mb-0 fw-bold ms-3 text-white text-truncate"
-                                                            style="max-width: 150px;">
-                                                            {{ $project->display_name }}</h5>
+                                                        <div class="ms-3 min-w-0">
+                                                            <h5 class="mb-0 fw-bold text-white text-truncate" style="max-width: 150px;"
+                                                                title="{{ $project->display_name }}">{{ $project->name_without_label }}</h5>
+                                                            <div class="project-site-line text-truncate" style="max-width: 150px;">{{ $project->site_line }}</div>
+                                                        </div>
                                                     </div>
                                                     <div class="d-flex align-items-center ms-2 flex-shrink-0">
                                                         <span class="days-badge">

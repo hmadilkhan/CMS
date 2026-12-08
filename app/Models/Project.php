@@ -40,6 +40,26 @@ class Project extends Model
     }
 
     /**
+     * The display name without its " - <Site Label>" ending, for places that
+     * show the label on its own line (board card): "Maria Lopez".
+     */
+    public function getNameWithoutLabelAttribute(): string
+    {
+        $name = $this->display_name;
+        $suffix = ' - '.trim((string) $this->site_label);
+
+        return filled($this->site_label) && str_ends_with($name, $suffix)
+            ? substr($name, 0, -strlen($suffix))
+            : $name;
+    }
+
+    /** What sets the project apart under its name: "Oak Street · #1402", or "#1402". */
+    public function getSiteLineAttribute(): string
+    {
+        return (filled($this->site_label) ? $this->site_label.' · ' : '').'#'.$this->code;
+    }
+
+    /**
      * The project name for display: "Carol-DuBois" reads "Carol DuBois".
      *
      * Project names are stored as first_name-last_name (plus an optional

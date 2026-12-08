@@ -407,6 +407,19 @@ class TransactionImportService
     }
 
     /**
+     * pickableProjects() as picker labels (id => "#code · name · city"),
+     * in the same name order.
+     */
+    public function pickableProjectLabels(User $user): array
+    {
+        $labels = $this->projectIndex()['labels'];
+
+        return collect($this->pickableProjects($user))
+            ->mapWithKeys(fn ($name, $id) => [$id => $labels[$id] ?? $name])
+            ->all();
+    }
+
+    /**
      * [match, project id, candidates (id => name), part]. Match is one of
      * code / exact / customer / partial / ambiguous / none.
      */
@@ -479,11 +492,18 @@ class TransactionImportService
             return $this->index;
         }
 
-        $index = ['projects' => [], 'names' => [], 'customers' => [], 'codes' => []];
+        $index = ['projects' => [], 'names' => [], 'customers' => [], 'codes' => [], 'labels' => []];
 
-        Project::with('customer:id,first_name,last_name')->get(['id', 'project_name', 'code', 'customer_id'])
+        Project::with('customer:id,first_name,last_name,city')->get(['id', 'project_name', 'site_label', 'code', 'customer_id'])
             ->each(function (Project $p) use (&$index) {
                 $index['projects'][$p->id] = (string) $p->project_name;
+                // What a picker shows: "#1590 · James Carter - Elm Road · Riverside",
+                // so projects with the same name are told apart by number and place.
+                $index['labels'][$p->id] = implode(' · ', array_filter([
+                    filled($p->code) ? '#'.$p->code : null,
+                    $p->display_name,
+                    $p->customer?->city,
+                ]));
                 $index['names'][$this->norm($p->project_name)][] = $p->id;
 
                 if ($p->customer) {

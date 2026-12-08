@@ -857,6 +857,34 @@ page, so that one stays on the command line.
 Root cause of all this: shared Hostinger hosting — no CI/CD pipeline, no
 post-receive hook, so the deploy script is the only place this can live.
 
+## Same-name projects — the Site Label
+
+Two projects can share a customer name (second house, unit, ADU, new deal after
+a cancel, or two people). `projects.site_label` tells them apart and the name is
+built from it: `First-Last - <Site Label>`. **Read `docs/site-labels.md` before
+changing it.** Brain: `ProjectSiteLabelService`.
+
+- A NEW project whose first + last name is already taken (letters only, case
+  ignored) always gets a label: the typed one, else its street without the
+  house number (`labelForNewProject`, also server-side). Two of one name may not
+  share a label. **Existing projects never change by themselves** (client
+  decision pending): not when a same-name one is created, and editing one does
+  not require a label (`required: false`) - only a typed label renames it.
+  Never compare raw `project_name` to find duplicates - use `sameName()`.
+- Customer + intake create/edit forms: field + live check
+  (`customer/partials/site-label*.blade.php`, `GET customers/same-name-check`,
+  which counts but never describes a match the user cannot open). An update
+  without the `site_label` key keeps the label on file.
+- Shown as `Site Label · #code` under the board card name
+  (`$project->name_without_label` / `site_line`), as chips + "Same name:" links
+  on the project page, and as `#code · name · city` in the Transaction Portal /
+  Import pickers (`pickableProjectLabels`).
+- Existing data: **deliberately not backfilled** - the team labels projects by
+  editing them. `php artisan projects:site-labels [--dry-run]` exists but is not
+  to be run unless the user asks (it renames customers: "Guan - 61st Ave" ->
+  "Guan" + label).
+- Covered by `ProjectSiteLabelTest`.
+
 ## Customer phone format
 
 `customers.phone` is stored as `(123) 123-9090`. `App\Support\PhoneNumber` is the

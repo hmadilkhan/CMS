@@ -20,6 +20,7 @@ use App\Models\SubDepartment;
 use App\Models\Task;
 use App\Models\User;
 use App\Models\UtilityCompany;
+use App\Services\ProjectSiteLabelService;
 use App\Support\PhoneNumber;
 use App\Traits\MediaTrait;
 use Illuminate\Http\Request;
@@ -105,7 +106,11 @@ class IntakeFormController extends Controller
                     return !in_array((int) $request->finance_option_id, [1, 5]);
                 }),
             ],
+            'site_label' => 'nullable|string|max:'.ProjectSiteLabelService::MAX_LENGTH,
         ]);
+        $labels = app(ProjectSiteLabelService::class);
+        $siteLabel = $labels->labelForNewProject($request->first_name, $request->last_name, $request->site_label, $request->street);
+        $labels->validateLabel($request->first_name, $request->last_name, $siteLabel);
 
         try {
             DB::beginTransaction();
@@ -193,7 +198,8 @@ class IntakeFormController extends Controller
 
             $projectData = [
                 "customer_id" => $customer->id,
-                "project_name" => $request->first_name . "-" . $request->last_name,
+                "project_name" => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
+                "site_label" => $siteLabel !== '' ? $siteLabel : null,
                 "department_id" => $departmentId,
                 "sub_department_id" => $subDepartmentId,
                 "description" => $request->notes,
@@ -298,7 +304,14 @@ class IntakeFormController extends Controller
             'finance_option_id' => ['required', FinanceOption::selectableRule(
                 Customer::findOrFail($id)->finances?->finance_option_id
             )],
+            'site_label' => 'nullable|string|max:'.ProjectSiteLabelService::MAX_LENGTH,
         ]);
+        $labels = app(ProjectSiteLabelService::class);
+        $currentProject = Customer::findOrFail($id)->project;
+        // A request without the field (not from the edit form) keeps the label.
+        $siteLabel = trim((string) ($request->has('site_label') ? $request->site_label : $currentProject?->site_label));
+        // Editing never forces a label on an existing project (client decision).
+        $labels->validateLabel($request->first_name, $request->last_name, $siteLabel, $currentProject?->id, required: false);
 
         try {
             DB::beginTransaction();
@@ -329,7 +342,8 @@ class IntakeFormController extends Controller
             ]);
 
             $customer->project->update([
-                "project_name" => $request->first_name . "-" . $request->last_name,
+                "project_name" => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
+                "site_label" => $siteLabel !== '' ? $siteLabel : null,
             ]);
 
             if (!empty($request->uom)) {

@@ -88,7 +88,7 @@ class TransactionPortalController extends Controller
     {
         abort_unless($this->portal->creatableSections($request->user()), 403);
 
-        return response()->json(collect(app(TransactionImportService::class)->pickableProjects($request->user()))
+        return response()->json(collect(app(TransactionImportService::class)->pickableProjectLabels($request->user()))
             ->map(fn ($name, $id) => ['id' => $id, 'name' => $name])
             ->values());
     }

@@ -27,6 +27,7 @@ return [
                 'sales_partner_user_id',
                 'sub_contractor_user_id',
                 'project_name',
+                'site_label',
                 'code',
                 'start_date',
                 'end_date',
@@ -79,6 +80,7 @@ return [
             ],
             'searchable_columns' => [
                 'project_name',
+                'site_label',
                 'code',
                 'description',
                 'customer_id',

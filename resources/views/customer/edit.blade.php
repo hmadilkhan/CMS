@@ -121,6 +121,7 @@
                                 <div class="text-danger message mt-2">{{ $message }}</div>
                             @enderror
                         </div>
+                        @include('customer.partials.site-label', ['value' => old('site_label', $customer->project?->site_label), 'customerId' => $customer->id])
                     </div>
                 </div>
 
@@ -578,6 +579,7 @@
 @endsection
 @section('scripts')
     @include('partials.phone-mask')
+    @include('customer.partials.site-label-script')
     <script>
         var moduleCost = 0;
         var systemSize = 0;
