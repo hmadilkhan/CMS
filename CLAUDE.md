@@ -965,7 +965,7 @@ the user has never seen is on.
   on it in `via()` (the bell/`database` entry always goes). `acceptance_review_sent`
   is a direct send in `ProjectController`, gated the same way.
 - **Which templates appear:** those flagged `'per_user' => true` in
-  `config/notification_templates.php` (11 today). `acceptance_review_status`
+  `config/notification_templates.php` (12 today). `acceptance_review_status`
   (fixed engineering@ address) and `finance_milestone_triggered` (recipient list)
   go to no user, so they have no switch and always send. **A new template that
   goes to one user must be flagged `per_user` AND its notification must call
@@ -995,6 +995,16 @@ M1 submittal - <finance option>". Email only, no zone move. Both live in
 third such email is one line there plus its template, notification and job.
 Clearing the date and entering it again counts as a first entry, so it sends
 again (as NTP does). Covered by `M1SubmittalReadyEmailTest`.
+
+**Project Ready for M2 Submittal** (`m2_submittal_ready`, per user): the same
+for the **System Activation Date** (Activation department, id 10, the one
+after PTO) - "Project Ready for M2 Submittal - <project>" / "<project> is
+ready for M2 submittal - <finance option>". This date is NOT in
+`TRACKED_FIELDS`, so the sales person hears nothing: the Funding Manager dates
+are detected on their own (`firstEntries`), and write sites read the old
+values through `ProjectDateChangeNotifier::watchedFields()` (both lists) - never
+`array_keys(TRACKED_FIELDS)`, or a date only in `FUNDING_MANAGER_EMAILS` looks
+newly entered on every save. Covered by `M2SubmittalReadyEmailTest`.
 
 ## Email template tags — per record, not per email
 

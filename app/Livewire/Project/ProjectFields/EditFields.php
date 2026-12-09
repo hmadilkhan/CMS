@@ -443,7 +443,7 @@ class EditFields extends Component
 
         // Read before the write: the update below is a query-builder mass
         // update, so the model never sees the previous values.
-        $previousDates = $project->only(array_keys(ProjectDateChangeNotifier::TRACKED_FIELDS));
+        $previousDates = $project->only(ProjectDateChangeNotifier::watchedFields());
 
         try {
             Project::where('id', $this->projectId)->update($updateItems);

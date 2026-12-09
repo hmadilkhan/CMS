@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\SendM1SubmittalReadyEmailJob;
+use App\Jobs\SendM2SubmittalReadyEmailJob;
 use App\Jobs\SendNtpSubmittalReadyEmailJob;
 use App\Jobs\SendProjectDateUpdatedEmailJob;
 use App\Models\Project;
@@ -13,8 +14,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Emails the project's sales person whenever one of the milestone dates below
  * is entered or changed, and every Funding Manager when the Permit Approval
- * Date (ready for NTP submittal) or the Inspection Approval Date (ready for M1
- * submittal) is first entered. The date
+ * Date (ready for NTP submittal), the Inspection Approval Date (ready for M1
+ * submittal) or the System Activation Date (ready for M2 submittal) is first
+ * entered. The date
  * columns are written through query-builder mass updates (which skip model
  * events), so every write site calls this service explicitly with the values
  * it had before the update.
@@ -96,13 +98,13 @@ class ProjectDateChangeNotifier
      */
     public function notify(Project $project, array $original, array $updates): void
     {
+        $this->notifyFundingManagers($project, $this->firstEntries($original, $updates));
+
         $changes = $this->changes($original, $updates);
 
         if (empty($changes)) {
             return;
         }
-
-        $this->notifyFundingManagers($project, $changes);
 
         $salesPerson = $project->salesPartnerUser;
 
@@ -135,26 +137,58 @@ class ProjectDateChangeNotifier
     /**
      * Dates whose FIRST entry tells every Funding Manager a submittal is
      * ready, with the job that sends it: the permit approved -> NTP, the
-     * inspection approved -> M1.
+     * inspection approved -> M1, the system activated -> M2. A date here need
+     * not be in TRACKED_FIELDS: those are the ones the sales person hears of.
      */
     public const FUNDING_MANAGER_EMAILS = [
         'permitting_approval_date' => SendNtpSubmittalReadyEmailJob::class,
         'inspection_approval_date' => SendM1SubmittalReadyEmailJob::class,
+        'system_activation_date' => SendM2SubmittalReadyEmailJob::class,
     ];
 
     /**
-     * Every Funding Manager is told when a project is ready for NTP or M1
+     * Every date column this service reads. A write site must take these from
+     * the project BEFORE its update and pass them as `$original`.
+     *
+     * @return array<int, string>
+     */
+    public static function watchedFields(): array
+    {
+        return array_values(array_unique([
+            ...array_keys(self::TRACKED_FIELDS),
+            ...array_keys(self::FUNDING_MANAGER_EMAILS),
+        ]));
+    }
+
+    /**
+     * The FUNDING_MANAGER_EMAILS dates this update enters for the first time
+     * (empty before, filled now). A revised or removed date is not one.
+     *
+     * @param  array<string, mixed>  $original
+     * @param  array<string, mixed>  $updates
+     * @return array<int, string>
+     */
+    protected function firstEntries(array $original, array $updates): array
+    {
+        return array_values(array_filter(
+            array_keys(self::FUNDING_MANAGER_EMAILS),
+            fn (string $field) => array_key_exists($field, $updates)
+                && $this->normalise($original[$field] ?? null) === null
+                && $this->normalise($updates[$field]) !== null
+        ));
+    }
+
+    /**
+     * Every Funding Manager is told when a project is ready for NTP, M1 or M2
      * submittal. Only a FIRST entry sends it - a revised or removed date does
      * not.
      *
-     * @param  array<int, array{field: string, event: string}>  $changes
+     * @param  array<int, string>  $fields  dates entered for the first time
      */
-    protected function notifyFundingManagers(Project $project, array $changes): void
+    protected function notifyFundingManagers(Project $project, array $fields): void
     {
-        $jobs = collect($changes)
-            ->filter(fn (array $change) => $change['event'] === 'set'
-                && isset(self::FUNDING_MANAGER_EMAILS[$change['field']]))
-            ->mapWithKeys(fn (array $change) => [$change['field'] => self::FUNDING_MANAGER_EMAILS[$change['field']]]);
+        $jobs = collect($fields)
+            ->mapWithKeys(fn (string $field) => [$field => self::FUNDING_MANAGER_EMAILS[$field]]);
 
         if ($jobs->isEmpty()) {
             return;

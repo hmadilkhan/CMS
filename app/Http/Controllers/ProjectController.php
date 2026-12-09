@@ -585,7 +585,7 @@ class ProjectController extends Controller
             $targetDepartmentId = ($request->stage == 'forward' ? $request->forward : $request->back);
             // Read before the write: the update below is a query-builder mass
             // update, so the model never sees the previous values.
-            $previousDates = $project->only(array_keys(ProjectDateChangeNotifier::TRACKED_FIELDS));
+            $previousDates = $project->only(ProjectDateChangeNotifier::watchedFields());
             Project::where('id', $request->id)->update($updateItems);
             $project->refresh();
             app(ProjectDateChangeNotifier::class)->notify($project, $previousDates, $updateItems);
