@@ -55,6 +55,7 @@ return [
             'final_inspection_date' => ['label' => 'Final inspection date', 'path' => 'final_inspection_date', 'format' => 'date'],
             'pto_submission_date' => ['label' => 'PTO submission date', 'path' => 'pto_submission_date', 'format' => 'date'],
             'pto_approval_date' => ['label' => 'PTO approval date', 'path' => 'pto_approval_date', 'format' => 'date'],
+            'system_activation_date' => ['label' => 'System activation date', 'path' => 'system_activation_date', 'format' => 'date'],
         ],
     ],
 

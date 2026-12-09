@@ -375,6 +375,15 @@
                         </div>
                     @enderror
                 </div>
+                <div class="col-sm-4 mb-3 ">
+                    <label for="system_activation_date" class="form-label">System Activation Date</label>
+                    <input class="form-control" type="date" id="system_activation_date"
+                        name="system_activation_date" wire:model="system_activation_date">
+                    @error('system_activation_date')
+                        <div id="system_activation_date_message" class="text-danger message mt-2">{{ $message }}
+                        </div>
+                    @enderror
+                </div>
             @endif
             <div class="row ">
                 <div class="col-sm-12 mb-3 text-end">

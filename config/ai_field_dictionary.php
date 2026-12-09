@@ -78,6 +78,7 @@ return [
                 'pto_submission_date' => 'Date the PTO (Permission To Operate) request was submitted to the utility.',
                 'pto_approval_date' => 'Date the utility granted PTO and the system was allowed to turn on.',
                 'coc_packet_mailed_out_date' => 'Date the Certificate of Completion (COC) packet was mailed to the customer.',
+                'system_activation_date' => 'Date the solar system was activated (switched on) for the customer, after PTO. Entered in the Activation department.',
                 'placards_ordered' => 'Whether the required electrical placards/labels have been ordered.',
                 'placards_note' => 'Notes about the placards.',
                 'production_value_achieved' => 'The actual energy production value the system achieved.',

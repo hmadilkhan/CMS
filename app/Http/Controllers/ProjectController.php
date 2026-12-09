@@ -667,6 +667,7 @@ class ProjectController extends Controller
         'pto_submission_date' => 'PTO Submission Date',
         'pto_approval_date' => 'PTO Approval Date',
         'coc_packet_mailed_out_date' => 'COC Packet Mailed Out Date',
+        'system_activation_date' => 'System Activation Date',
     ];
 
     private function projectFieldLabel(string $field): string

@@ -52,6 +52,8 @@ class AiFieldDictionaryService
         'mpu' => ['projects.mpu_required', 'projects.mpu_install_date'],
         'certificate of completion' => ['projects.coc_packet_mailed_out_date'],
         'coc' => ['projects.coc_packet_mailed_out_date'],
+        'system activation' => ['projects.system_activation_date'],
+        'activation date' => ['projects.system_activation_date'],
         'meter spot' => ['projects.meter_spot_requestd_date', 'projects.meter_spot_result'],
         'solar install' => ['projects.solar_install_date'],
         'solar installation' => ['projects.solar_install_date'],

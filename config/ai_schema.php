@@ -60,6 +60,7 @@ return [
                 'pto_submission_date',
                 'pto_approval_date',
                 'coc_packet_mailed_out_date',
+                'system_activation_date',
                 'placards_ordered',
                 'placards_note',
                 'production_value_achieved',

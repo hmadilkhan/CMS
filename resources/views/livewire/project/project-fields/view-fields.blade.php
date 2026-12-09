@@ -169,5 +169,9 @@
             <label for="coc_packet_mailed_out_date" class="form-label">COC Packet</label>
             <input disabled class="form-control" type="text" value="{{ $project->coc_packet_mailed_out_date }}">
         </div>
+        <div class="col-sm-6 mb-3 ">
+            <label for="system_activation_date" class="form-label">System Activation Date</label>
+            <input disabled class="form-control" type="date" value="{{ $project->system_activation_date }}">
+        </div>
     @endif
 </div>

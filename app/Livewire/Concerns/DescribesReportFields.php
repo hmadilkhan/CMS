@@ -163,6 +163,7 @@ trait DescribesReportFields
             'projects.pto_submission_date' => 'date',
             'projects.pto_approval_date' => 'date',
             'projects.coc_packet_mailed_out_date' => 'date',
+            'projects.system_activation_date' => 'date',
             'projects.fire_inspection_date' => 'date',
             'customer_finances.created_at' => 'date',
             'customer_finances.updated_at' => 'date',

@@ -214,6 +214,7 @@ class DynamicReportBuilder extends Component
             'projects.pto_submission_date' => 'PTO Submission Date',
             'projects.pto_approval_date' => 'PTO Approval Date',
             'projects.coc_packet_mailed_out_date' => 'COC Packet Mailed Out Date',
+            'projects.system_activation_date' => 'System Activation Date',
             'projects.sales_partner_user_id' => 'Sales Partner User ID',
             'projects.overwrite_base_price' => 'Overwrite Base Price',
             'projects.overwrite_panel_price' => 'Overwrite Panel Price',

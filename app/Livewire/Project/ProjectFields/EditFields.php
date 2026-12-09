@@ -101,6 +101,8 @@ class EditFields extends Component
     // EIGHT DEPARTMENT
     public $coc_packet_mailed_out_date;
 
+    public $system_activation_date;
+
     public $message;
 
     public $messageType;
@@ -169,6 +171,7 @@ class EditFields extends Component
 
         // EIGHT DEPARTMENT
         $this->coc_packet_mailed_out_date = $this->project->coc_packet_mailed_out_date;
+        $this->system_activation_date = $this->project->system_activation_date;
 
         $this->utilityCompanies = UtilityCompany::all();
         $this->contractors = SubContractor::all();
@@ -426,6 +429,8 @@ class EditFields extends Component
         if ($this->departmentId == 8) {
             $updateItems = array_merge($updateItems, [
                 'coc_packet_mailed_out_date' => $this->coc_packet_mailed_out_date,
+                // An emptied date input posts "", which a DATE column refuses.
+                'system_activation_date' => $this->system_activation_date ?: null,
             ]);
         }
 

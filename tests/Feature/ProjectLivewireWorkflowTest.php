@@ -246,6 +246,40 @@ class ProjectLivewireWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_activation_department_saves_and_clears_the_system_activation_date(): void
+    {
+        $admin = $this->superAdmin();
+        $fixture = $this->projectFixture(departmentId: 8);
+
+        Livewire::actingAs($admin)
+            ->test(EditFields::class, ['project' => $fixture['project']])
+            ->assertSee('System Activation Date')
+            ->set('system_activation_date', '2026-12-08')
+            ->call('updateProjectFields')
+            ->assertSet('messageType', 'success');
+
+        $this->assertSame('2026-12-08', $fixture['project']->refresh()->system_activation_date);
+
+        // Reopened, the form shows the stored date; emptied, it clears.
+        Livewire::actingAs($admin)
+            ->test(EditFields::class, ['project' => $fixture['project']])
+            ->assertSet('system_activation_date', '2026-12-08')
+            ->set('system_activation_date', '')
+            ->call('updateProjectFields')
+            ->assertSet('messageType', 'success');
+
+        $this->assertNull($fixture['project']->refresh()->system_activation_date);
+    }
+
+    public function test_system_activation_date_is_not_asked_in_other_departments(): void
+    {
+        $fixture = $this->projectFixture(departmentId: 7);
+
+        Livewire::actingAs($this->superAdmin())
+            ->test(EditFields::class, ['project' => $fixture['project']])
+            ->assertDontSee('System Activation Date');
+    }
+
     public function test_edit_fields_blocks_production_value_outside_allowed_variance(): void
     {
         $admin = $this->superAdmin();

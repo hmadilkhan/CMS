@@ -680,6 +680,7 @@ This is a solar energy installation company CRM. Use these term-to-column mappin
 - "final inspection" → final_inspection_date
 - "fire inspection" / "fire review" → fire_inspection_date, fire_review_required
 - "COC" / "coc packet" → coc_packet_mailed_out_date
+- "system activation" / "activation date" / "activated" → system_activation_date
 - "placards" → placards_ordered, placards_note
 - "monitoring" → monitoring_link
 - "production value" → production_value_achieved
