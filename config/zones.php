@@ -4,30 +4,38 @@
  * The Zones module. Zones are a second, funding-side pipeline that runs beside
  * the department pipeline without touching it - see docs/zones.md.
  *
- * Only one move happens on its own (the entry below); every other zone change
- * is the Funding Manager's manual decision and is never overridden by a
- * department move or a paperwork chase.
+ * Two moves happen on their own (the entry and the permit approval below);
+ * every other zone change is the Funding Manager's manual decision and is
+ * never overridden by a department move or a paperwork chase.
  */
 return [
     /*
-     * The one move that pulls a project into the module: Engineering is done,
-     * i.e. the project moves from Engineering into Permitting, and it has no
-     * zone yet - it enters at Pre NTP. Departments are worked in order, so
-     * every project passes this move once on its way forward. A project that
-     * comes BACK into Permitting (from Installation) is not "Engineering done"
-     * and is left alone.
+     * The move that pulls a project into the module: it arrives in Engineering
+     * (from any department) with no zone yet - it enters at Pre NTP, which is
+     * kept off the board's columns as a box of its own until the permit is
+     * approved (below).
      *
-     * Until 2026-12-03 the entry was Deal Review, and reaching Site Survey
-     * promoted Pre NTP -> NTP automatically. Both were dropped at the client's
-     * request: the funding board starts once Engineering is complete, and a
-     * project reaches NTP only through the Funding Manager's own move. (Until
-     * 2026-12-06 a parked NTP Approval chase also moved it to NTP - dropped at
-     * the client's request: Pre NTP is the only automatic zone.)
+     * Since 2026-12-09 (client request). Before, the entry was Engineering ->
+     * Permitting (Engineering complete); until 2026-12-03 it was Deal Review,
+     * with Site Survey promoting Pre NTP -> NTP.
      */
     'entry' => [
-        'from_department_id' => 3,  // Engineering
-        'department_id' => 4,       // Permitting
+        'department_id' => 3,       // Engineering
         'zone' => 'pre_ntp',
+    ],
+
+    /*
+     * The first time a project's Permit Approval Date is entered, a project in
+     * Pre NTP moves to NTP and shows up on the board as a card. Only the first
+     * entry counts (cleared and re-entered, or revised, moves nothing), it
+     * never pulls a project out of any other zone, and a project that has
+     * been in NTP before is left where the Funding Manager put it.
+     * Since 2026-12-09 (client request).
+     */
+    'permit_approval' => [
+        'column' => 'permitting_approval_date',
+        'from' => 'pre_ntp',
+        'to' => 'ntp',
     ],
 
     /*

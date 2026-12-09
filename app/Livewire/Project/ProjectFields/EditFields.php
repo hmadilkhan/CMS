@@ -9,6 +9,7 @@ use App\Services\DocumentFollowUpService;
 use App\Services\FinanceMilestoneService;
 use App\Services\ProjectDateChangeNotifier;
 use App\Services\SubContractorPayableService;
+use App\Services\ZoneService;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 
@@ -446,6 +447,12 @@ class EditFields extends Component
                 app(SubContractorPayableService::class)->createForInspectionApproval($this->project);
             }
             app(ProjectDateChangeNotifier::class)->notify($this->project, $previousDates, $updateItems);
+            // The permit is approved: a Pre NTP project moves to NTP and lands
+            // on the funding board. First entry only - the form re-sends the
+            // date on every save, and a re-entered date must not move it again.
+            if (empty($previousDates['permitting_approval_date']) && ! empty($updateItems['permitting_approval_date'] ?? null)) {
+                app(ZoneService::class)->handlePermitApproval($this->project);
+            }
             // MPU Required (Engineering) / meter spot result (Installation) both
             // live on this form, so keep the Document Follow Up in step.
             app(DocumentFollowUpService::class)->sync($this->project, auth()->user());

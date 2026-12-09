@@ -597,7 +597,9 @@ Covered by `tests/Feature/FinanceMilestoneTest.php`.
 ## Zones (Funding Manager module)
 
 A second, **funding-side pipeline** that runs beside the department pipeline and
-never writes to it: Pre NTP → NTP → M1 → M2, plus a hidden Archived lane. Built
+never writes to it: Pre NTP → NTP → M1 → M2, plus Archived. Pre NTP and
+Archived are **boxes** (`show_in_list = 0`), not board columns: each opens from
+its own button above the NTP / M1 / M2 columns (`box=<slug>`). Built
 for the **Funding Manager** role. **Read `docs/zones.md` before changing any of
 it** — it has the auto-entry rules, the access model, the table layout and the
 gotchas.
@@ -609,15 +611,21 @@ Quick orientation: `app/Services/ZoneService.php` is the whole brain;
 `project_files`. On a project page the Zones section lives **inside the Project
 Activity tab**, under the department section and styled from the same CSS, with
 a tab for **every** zone — but only the current zone's tab is editable, the rest
-are read-only. A project enters Zones only once **Engineering is complete**:
-the Engineering → Permitting move enrolls it at Pre NTP (the department it LEFT
-is checked, so coming back into Permitting does not). **That is the only
-automatic zone change** - every other zone move is the Funding Manager's, and
-nothing (department move, paperwork chase) overrides one. (Until 2026-12-06 the
-NTP Approval chase on Permitting → Installation also lifted it to NTP; dropped
-at the client's request.) (Until 2026-12-03 Deal Review enrolled it
-and Site Survey promoted it to NTP; both dropped at the client's request,
-projects already on the board left as they were.) **No zone move is gated
+are read-only. Two zone moves are automatic (since 2026-12-09, client request): a project
+**arriving in Engineering** with no zone is enrolled at Pre NTP
+(`ZoneService::handleDepartmentArrival`, from `moveProject()`), and the **first**
+time its **Permit Approval Date** is entered a Pre NTP project moves to NTP and
+shows on the board (`handlePermitApproval`, from `EditFields`) - never from any
+other zone, and never again for a project that has been in NTP before (a
+cleared and re-entered date moves nothing). Every other zone move is the Funding
+Manager's. Projects already in Engineering go to Pre NTP by the one-off
+`php artisan zones:backfill-engineering [--dry-run]` (run by hand once after
+deploying, after the migration). **Do not run
+`zones:remove-before-engineering` again** - it belonged to the 2026-12-03 rule
+(Engineering → Permitting) and would now take Engineering projects off the
+board. (Until 2026-12-06 the NTP Approval chase on Permitting → Installation
+also lifted a project to NTP; until 2026-12-03 Deal Review enrolled it and Site
+Survey promoted it to NTP.) **No zone move is gated
 on a project field.** The **NTP Approval Date** left the Deal Review department
 fields: the M1 zone tab is now the only place it is collected, and filing it
 there is what releases a project parked in Install Pending Document by the

@@ -16,15 +16,19 @@ Five zones, seeded by migration and not managed from the UI:
 
 | Order | Slug | Name | On the board |
 |---|---|---|---|
-| 1 | `pre_ntp` | Pre NTP | yes |
-| 2 | `ntp` | NTP | yes |
-| 3 | `m1` | M1 | yes |
-| 4 | `m2` | M2 | yes |
-| 5 | `archived` | Archived | **no** |
+| 1 | `pre_ntp` | Pre NTP | **box** (since 2026-12-09) |
+| 2 | `ntp` | NTP | column |
+| 3 | `m1` | M1 | column |
+| 4 | `m2` | M2 | column |
+| 5 | `archived` | Archived | **box** |
 
-`zones.show_in_list = 0` is what keeps Archived off the board. It is still a
-valid move destination, and its projects are read back through
-`/zones/archived`. This mirrors how `sub_departments.show_in_move_list` marks a
+`zones.show_in_list = 0` is what keeps a zone off the board's columns: it
+becomes a **box**, opened from its own button above the columns
+(`ZoneService::boxedZones()`, §5). A box is still a valid move destination and
+keeps its tab on the project page. Pre NTP joined Archived as a box on
+2026-12-09 (client request, migration `2026_12_09_000001`): projects wait there
+from Engineering until the permit is approved, so the columns hold only work
+the funding side can act on. This mirrors how `sub_departments.show_in_move_list` marks a
 closed lane on the department side — same idea, opposite direction (a zone lane
 is hidden from the *board*, not from the *move list*).
 
@@ -58,53 +62,58 @@ historic backlog is exactly that, by decision — see §4.
 
 ## 3. How a project gets its zone
 
-Exactly **one** thing happens on its own, on a department move. Every other
-zone change is the Funding Manager pressing Move.
+Exactly **two** things happen on their own. Every other zone change is the
+Funding Manager pressing Move.
 
-**Entry — Engineering complete.** A project moving from **Engineering** into
-**Permitting** (`config('zones.entry')`: `from_department_id` 3 →
-`department_id` 4) with no zone yet is enrolled at **Pre NTP**. Departments are
-worked in order, so every project makes this move once on its way forward.
+**Entry - arriving in Engineering (since 2026-12-09).** A project that arrives
+in **Engineering** (`config('zones.entry.department_id')`, 3) from any
+department, with no zone yet, is enrolled at **Pre NTP**.
 
-- A project moving **back** into Permitting (from Installation) is not
-  "Engineering complete" and is left alone — which is why the rule checks the
-  department the project LEFT, not only the one it reached.
 - A project that already has a zone is never touched: a department move can
   never pull a zone backwards, and the Funding Manager's manual decision
   outranks the pipeline.
-- **NTP**, M1, M2 and Archived come only from the Funding Manager's own move.
-  The Permitting → Installation move that parks a project for the NTP Approval
-  Date leaves its zone alone (see §7 and `docs/follow-ups.md`). Until
-  2026-12-06 that parking lifted it from Pre NTP to NTP
-  (`ZoneService::enterForFollowUp()`, `config('zones.follow_up_zones')`); the
-  client asked for Pre NTP to be the only automatic zone, so both were removed.
+- Hook point: `ProjectController::moveProject()` calls
+  `ZoneService::handleDepartmentArrival($project, $to)` after the department
+  move commits. Project creation does not call it - no project is created
+  straight into Engineering. The legacy `projectMove()` has **no** hook; its
+  route is commented out.
 
-**Changed 2026-12-03 at the client's request.** Before, a project was enrolled
-at Pre NTP on reaching **Deal Review**, promoted to NTP on reaching **Site
-Survey**, and a project created straight into Site Survey entered at NTP. All
-three are gone: the funding board starts once Engineering is complete.
+**Permit approved - Pre NTP to NTP (since 2026-12-09).** The first time a
+project's **Permit Approval Date** (`permitting_approval_date`, Permitting
+department fields) goes from empty to filled, a project in **Pre NTP** moves to
+**NTP** (`config('zones.permit_approval')`, `ZoneService::handlePermitApproval()`,
+called from `EditFields::updateProjectFields()`). That takes it out of the Pre
+NTP box and onto the board as a card. It is an `is_auto` move ("Permit Approval
+Date entered."), so it fires any "Moved into NTP" finance milestone. The same
+moment already emails every Funding Manager "Project Ready for NTP Submittal".
 
-The projects the old rules had put on the board early were then taken off by a
-one-off cleanup, `php artisan zones:remove-before-engineering [--dry-run]
-[--except=<id> ...]` (`RemoveProjectsBeforeEngineeringFromZones`): a project
-in Deal Review / Site Survey / Engineering that has **never** had a task in
-Permitting or beyond loses its zone, and its zone history and zone
-activity-log entries are deleted (the client asked for the logs to go too).
-It leaves alone any project that was past Engineering once (it stays on the
-board, wherever it went after), any project with zone notes, files or dates
-(listed for a person to decide), and the ids given with `--except`. A removed
-project comes back at Pre NTP by the entry rule when it reaches Permitting.
-Run on production on 2026-12-03 with `--except=640` (Kevin-Rodriguez, which
-the Funding Manager was working that day).
+- **First entry only.** The form re-sends the date on every save, so only empty
+  -> filled counts; a revised date moves nothing.
+- **Never again for the same project.** A project that has been in NTP before
+  (any `project_zone_movements` row into NTP) is not moved, so a date cleared
+  and re-entered after the Funding Manager put the project back in Pre NTP
+  leaves it there (client decision).
+- **Only from Pre NTP.** A project in any other zone, or none, is left where it
+  is - never pulled backwards.
+- No backfill: Pre NTP projects whose date was entered before 2026-12-09 stay
+  in Pre NTP until moved by hand.
 
-Hook point: `ProjectController::moveProject()` calls
-`ZoneService::handleDepartmentArrival($project, $to, $from)` after the
-department move commits. Project creation (`ProjectController::store()`,
-`CustomerController::store()`, `IntakeFormController::store()`) no longer calls
-it — a new project is never in Permitting.
-
-The legacy `ProjectController::projectMove()` has **no** hook; its route is
-commented out and it is dead code.
+**History.**
+- Until 2026-12-03 a project was enrolled at Pre NTP on reaching **Deal
+  Review**, promoted to NTP on reaching **Site Survey**, and a project created
+  straight into Site Survey entered at NTP.
+- 2026-12-03 to 2026-12-09 the entry was **Engineering -> Permitting**
+  (Engineering complete), and it was the only automatic move. The projects the
+  old rules had put on the board early were taken off by the one-off
+  `php artisan zones:remove-before-engineering [--dry-run] [--except=<id> ...]`
+  (run on production on 2026-12-03 with `--except=640`). **Do not run it
+  again**: under today's entry rule it would take Engineering projects back off
+  the board. Its departments are now fixed inside the command, not read from
+  config.
+- Until 2026-12-06 the Permitting -> Installation move that parks a project for
+  the NTP Approval Date also lifted it from Pre NTP to NTP
+  (`enterForFollowUp()`); removed at the client's request. Parking still leaves
+  the zone alone (§7, `docs/follow-ups.md`).
 
 ---
 
@@ -151,6 +160,21 @@ reads as the age of the real stage. Each placement writes an `is_auto` movement
 row, so the history says the system did it. Running it twice places nothing the
 second time. Covered by `tests/Feature/ZoneBackfillTest.php`.
 
+### The Engineering catch-up (`zones:backfill-engineering`, 2026-12-09)
+
+Goes with the 2026-12-09 entry rule: the projects already sitting in
+Engineering made that arrival before the rule existed, so they have no zone.
+The client asked for them to be put in Pre NTP too.
+
+`php artisan zones:backfill-engineering [--dry-run] [--limit=]`
+(`BackfillEngineeringProjectZones`) puts every project in
+`config('zones.entry.department_id')` with no zone into Pre NTP, through
+`ZoneService::backfill()`: a project with a zone is never touched, no finance
+milestone fires, each placement writes an `is_auto` movement row, and
+`zone_entered_at` is when its current Engineering stint began (the latest task
+opened there). `--dry-run` lists the projects. Running it twice places nothing
+the second time. Covered by `tests/Feature/ZoneBackfillTest.php`.
+
 ### The archive catch-up (`zones:backfill-archive`, 2026-12-07)
 
 The catch-up above left the operations Archive (department 9) out, so a
@@ -189,7 +213,7 @@ there, Zones is this one. `/zones` only redirects to `/projects?tab=zones`, whic
 is also where the sidebar's Zones item points.
 
 **Kanban.** `zones.board` returns a *fragment*, not a page: one column per
-`show_in_list` zone side by side, that zone's project cards stacked down the
+`show_in_list` zone (NTP, M1, M2) side by side, that zone's project cards stacked down the
 column. Columns scroll sideways when there are more than fit; cards scroll inside
 their own column so the headers stay put.
 
@@ -217,14 +241,22 @@ font sizes are trimmed throughout. On top of that `.zone-column-body` styles its
 scrollbar rather than leaving it as an overlay one, so a column with more cards
 below actually looks scrollable.
 
-The fragment carries its own search box, department strip and Archived toggle;
+**Boxes.** Pre NTP and Archived are not columns. Each has a button at the right
+of the filter row (count badge = every project in it), and `box=<slug>` swaps
+the columns for that zone's single column, with a Back to Zones button in its
+place and the other box still one click away. `archived=1` is the older
+spelling of `box=archived` and still works; a slug that is not a box shows the
+columns. All filters apply inside a box.
+
+The fragment carries its own search box, department strip and box buttons;
 `projects/scripts.blade.php` re-fetches it on any of those, and again whenever the
 move modal fires `zone:moved`. Because the whole fragment is replaced on every
 fetch, the current filters are held in the page's `zoneBoard` JS object rather
 than read back off the markup, and the search box is re-focused after a
 search-driven re-render so typing is not interrupted. Filters are applied in
 `ZoneController::projectsFor()`, so a column's count always matches its cards.
-`?archived=1` swaps the open columns for the single archive column.
+`?box=pre_ntp` / `?box=archived` swaps the open columns for that box's single
+column.
 
 **Finance option filter.** The dropdown at the left of the filter row
 (`#zoneBoardFinance`, sent as `finance`) narrows every lane - and the
@@ -583,7 +615,9 @@ Everyone else sees no trace of the module.
    collects "<Zone> Approval Date", and the finance-milestone trigger list
    offers "<Zone> Approval Date" and "Moved into <Zone>" — no code change.
 2. If it takes part in an automatic rule, extend `config/zones.php` and
-   `ZoneService::handleDepartmentArrival()` — nothing else reads those rules.
+   `ZoneService::handleDepartmentArrival()` / `handlePermitApproval()` —
+   nothing else reads those rules. With `show_in_list = 0` it is a box (§5),
+   which needs no code either.
    Fields of its own are config too: `zone_fields` (§7). A field listed there
    must not also live in the department field panels.
 3. Add a case to `tests/Feature/ZoneWorkflowTest.php`.

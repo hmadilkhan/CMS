@@ -23,22 +23,31 @@ use Illuminate\Support\Facades\DB;
  *  - any project id passed with --except.
  *
  * Safe to run twice: the second run finds nothing left to remove.
+ *
+ * DO NOT RUN IT AGAIN (since 2026-12-09). The entry rule changed once more: a
+ * project now enters Pre NTP on ARRIVING in Engineering, so this would take
+ * those projects back off the board. Its departments are fixed below rather
+ * than read from `zones.entry`, which no longer describes the 2026-12-03 rule.
  */
 class RemoveProjectsBeforeEngineeringFromZones extends Command
 {
+    /** The 2026-12-03 entry move this cleanup was written for. */
+    private const ENGINEERING = 3;
+
+    private const PERMITTING = 4;
+
     protected $signature = 'zones:remove-before-engineering
         {--dry-run : List what would be removed without writing anything}
         {--except=* : Project id(s) to leave on the board}';
 
-    protected $description = 'Take projects that have not yet passed Engineering off the Zones board, with their zone history.';
+    protected $description = 'One-off of 2026-12-03, superseded on 2026-12-09 - do not run: takes projects not yet past Engineering off the Zones board.';
 
     public function handle(): int
     {
         $dryRun = (bool) $this->option('dry-run');
         $except = array_map('intval', (array) $this->option('except'));
 
-        $entry = config('zones.entry');
-        $before = range(1, (int) $entry['from_department_id']);
+        $before = range(1, self::ENGINEERING);
         $skip = array_map('intval', (array) config('zones.backfill.skip_departments', []));
 
         $projects = Project::query()
@@ -46,11 +55,11 @@ class RemoveProjectsBeforeEngineeringFromZones extends Command
             ->whereNotNull('zone_id')
             ->whereIn('department_id', $before)
             ->when($except, fn ($query) => $query->whereNotIn('id', $except))
-            ->whereNotExists(function (Builder $query) use ($entry, $skip) {
+            ->whereNotExists(function (Builder $query) use ($skip) {
                 $query->select(DB::raw(1))
                     ->from('tasks')
                     ->whereColumn('tasks.project_id', 'projects.id')
-                    ->where('tasks.department_id', '>=', (int) $entry['department_id'])
+                    ->where('tasks.department_id', '>=', self::PERMITTING)
                     ->when($skip, fn ($inner) => $inner->whereNotIn('tasks.department_id', $skip));
             })
             ->orderBy('department_id')

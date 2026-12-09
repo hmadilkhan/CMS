@@ -14,11 +14,10 @@ use Illuminate\Support\Facades\DB;
  * The Zones module's brain - see docs/zones.md.
  *
  * Zones are a funding-side pipeline that runs beside the department pipeline
- * and never writes to it. Only one thing happens on a department move: a
- * project moving from Engineering into Permitting (Engineering complete) with
- * no zone yet is enrolled at Pre NTP. Every other zone change is the Funding
- * Manager's manual move; nothing else moves a zone on its own (until
- * 2026-12-06 a parked NTP Approval chase moved it to NTP).
+ * and never writes to it. Two things happen on their own: a project arriving
+ * in Engineering with no zone yet is enrolled at Pre NTP, and the first time
+ * its Permit Approval Date is entered a Pre NTP project moves to NTP. Every
+ * other zone change is the Funding Manager's manual move.
  */
 class ZoneService
 {
@@ -47,10 +46,19 @@ class ZoneService
         return $this->zones()->get($slug);
     }
 
-    /** The lanes the board draws. Archived is not one of them. */
+    /** The lanes the board draws as columns. Pre NTP and Archived are not. */
     public function boardZones(): Collection
     {
         return $this->zones()->filter(fn (Zone $zone) => $zone->show_in_list)->values();
+    }
+
+    /**
+     * The zones kept off the columns (`show_in_list = 0`): each is a box the
+     * board opens from its own button - Pre NTP, then Archived.
+     */
+    public function boxedZones(): Collection
+    {
+        return $this->zones()->reject(fn (Zone $zone) => $zone->show_in_list)->values();
     }
 
     public function archiveZone(): ?Zone
@@ -65,27 +73,53 @@ class ZoneService
     }
 
     /**
-     * A project arrived in a department. Enrolls it at Pre NTP when the move is
-     * the entry move (Engineering -> Permitting) and it has no zone yet;
-     * otherwise does nothing. Safe to call after every department change.
-     *
-     * $fromDepartmentId is the department it left. Without it (a project just
-     * created) the arrival can never be the entry move, since no project is
-     * created straight into Permitting.
+     * A project arrived in a department. Enrolls it at Pre NTP when that
+     * department is Engineering (from wherever it came) and it has no zone
+     * yet; otherwise does nothing. Safe to call after every department change.
+     * A project that already has a zone is never touched, so a department move
+     * can never pull a zone backwards.
      */
-    public function handleDepartmentArrival(Project $project, ?int $departmentId = null, ?int $fromDepartmentId = null): void
+    public function handleDepartmentArrival(Project $project, ?int $departmentId = null): void
     {
         $departmentId = $departmentId ?? $project->department_id;
-        $entry = config('zones.entry');
 
-        if ($project->zone_id
-            || $fromDepartmentId === null
-            || (int) $fromDepartmentId !== (int) $entry['from_department_id']
-            || (int) $departmentId !== (int) $entry['department_id']) {
+        if ($project->zone_id || (int) $departmentId !== (int) config('zones.entry.department_id')) {
             return;
         }
 
         $this->enroll($project);
+    }
+
+    /**
+     * The Permit Approval Date was just entered for the first time (the caller
+     * checks it went from empty to filled). A project sitting in Pre NTP moves
+     * to NTP, which puts it on the board as a card.
+     *
+     * Left alone: a project in any other zone (or none) - this never pulls a
+     * zone backwards or overrides the Funding Manager - and one that has been
+     * in NTP before, so clearing and re-entering the date moves nothing.
+     */
+    public function handlePermitApproval(Project $project): bool
+    {
+        $rule = config('zones.permit_approval');
+        $from = $this->zoneBySlug($rule['from'] ?? 'pre_ntp');
+        $to = $this->zoneBySlug($rule['to'] ?? 'ntp');
+
+        if (! $from || ! $to || (int) $project->zone_id !== (int) $from->id) {
+            return false;
+        }
+
+        $beenThere = ProjectZoneMovement::where('project_id', $project->id)
+            ->where('to_zone_id', $to->id)
+            ->exists();
+
+        if ($beenThere) {
+            return false;
+        }
+
+        $this->applyMove($project, $to, null, 'Permit Approval Date entered.', true);
+
+        return true;
     }
 
     /** Pull a project into the module at its entry zone. */

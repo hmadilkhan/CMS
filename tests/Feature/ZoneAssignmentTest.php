@@ -288,7 +288,8 @@ class ZoneAssignmentTest extends TestCase
             ->assertSee('id="zoneAssignModal"', false)
             ->assertSee('Funding side note');
 
-        $this->actingAs($manager)->get(route('zones.board'))
+        // Enrolled at Pre NTP, so the card is in the Pre NTP box.
+        $this->actingAs($manager)->get(route('zones.board', ['box' => 'pre_ntp']))
             ->assertOk()
             ->assertSee('Funding side note')
             ->assertDontSee('Operations card note');

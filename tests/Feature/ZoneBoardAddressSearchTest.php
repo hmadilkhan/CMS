@@ -48,7 +48,7 @@ class ZoneBoardAddressSearchTest extends TestCase
             'code' => (string) random_int(10000, 99999),
         ]);
 
-        app(ZoneService::class)->move($project, Zone::where('slug', 'pre_ntp')->value('id'));
+        app(ZoneService::class)->move($project, Zone::where('slug', 'ntp')->value('id'));
 
         return $project;
     }

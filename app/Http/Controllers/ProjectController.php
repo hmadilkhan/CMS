@@ -992,12 +992,12 @@ class ProjectController extends Controller
             DB::commit();
 
             // The zone side only ever reacts to a department arrival; it never
-            // writes back. Engineering -> Permitting (Engineering complete)
-            // enrolls a project with no zone at Pre NTP; nothing else moves a
-            // zone on its own - not even a chase parking the project (the NTP
-            // date is filed from the M1 tab whatever zone the project is in).
+            // writes back. Arriving in Engineering enrolls a project with no
+            // zone at Pre NTP; no other department move changes a zone - not
+            // even a chase parking the project (the NTP date is filed from the
+            // M1 tab whatever zone the project is in).
             if (! $sameDepartment) {
-                app(ZoneService::class)->handleDepartmentArrival($project->refresh(), (int) $request->departmentId, (int) $currentDepartmentId);
+                app(ZoneService::class)->handleDepartmentArrival($project->refresh(), (int) $request->departmentId);
             }
 
             return response()->json(['status' => 200, 'message' => 'Project Moved Successfully']);

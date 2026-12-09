@@ -179,11 +179,11 @@ class ZoneBackfillTest extends TestCase
         $zones->handleDepartmentArrival($project, 1);
         $this->assertNull($project->fresh()->zone_id);
 
-        // ... Engineering -> Permitting enrols at Pre NTP, not at the NTP the
-        // catch-up mapping gives Permitting: that only runs from the command.
-        $permitting = $this->project(4);
-        $zones->handleDepartmentArrival($permitting, 4, 3);
-        $this->assertSame('Pre NTP', $this->zoneOf($permitting));
+        // ... arriving in Engineering enrols at Pre NTP, not at the NTP the
+        // catch-up mapping gives Engineering: that only runs from the command.
+        $engineering = $this->project(3);
+        $zones->handleDepartmentArrival($engineering, 3);
+        $this->assertSame('Pre NTP', $this->zoneOf($engineering));
     }
 
     /*
@@ -369,10 +369,52 @@ class ZoneBackfillTest extends TestCase
         $this->artisan('zones:remove-before-engineering', ['--except' => [$excepted->id]])
             ->expectsOutputToContain('Removed 0 project(s)');
 
-        // A removed project comes back on its own at Pre NTP once Engineering is done.
-        $early->update(['department_id' => 4]);
-        $this->taskIn($early, 4);
-        $zones->handleDepartmentArrival($early->fresh(), 4, 3);
+        // A removed project comes back on its own at Pre NTP on reaching Engineering.
+        $early->update(['department_id' => 3]);
+        $this->taskIn($early, 3);
+        $zones->handleDepartmentArrival($early->fresh(), 3);
         $this->assertSame('Pre NTP', $this->zoneOf($early));
+    }
+
+    /*
+     | zones:backfill-engineering - the one-off that goes with the 2026-12-09
+     | entry rule: projects already in Engineering, with no zone, go to Pre NTP.
+     */
+
+    public function test_projects_in_engineering_with_no_zone_go_to_pre_ntp(): void
+    {
+        $this->departments();
+        $zones = app(ZoneService::class);
+        $this->actingAs(\App\Models\User::factory()->create());
+
+        $engineering = $this->project(3, '2026-11-20 09:00:00');
+        $siteSurvey = $this->project(2);
+        $permitting = $this->project(4);
+
+        // One the Funding Manager already placed stays where it is.
+        $placed = $this->project(3);
+        $zones->move($placed, Zone::where('slug', 'm1')->value('id'));
+
+        $this->artisan('zones:backfill-engineering', ['--dry-run' => true])
+            ->expectsOutputToContain('Would place 1 project(s)')
+            ->assertSuccessful();
+        $this->assertNull($engineering->fresh()->zone_id);
+
+        $this->artisan('zones:backfill-engineering')
+            ->expectsOutputToContain('Placed 1 project(s)')
+            ->assertSuccessful();
+
+        $this->assertSame('Pre NTP', $this->zoneOf($engineering));
+        $this->assertSame('2026-11-20', $engineering->fresh()->zone_entered_at->toDateString());
+        $this->assertNull($siteSurvey->fresh()->zone_id);
+        $this->assertNull($permitting->fresh()->zone_id);
+        $this->assertSame('M1', $this->zoneOf($placed));
+
+        $movement = ProjectZoneMovement::where('project_id', $engineering->id)->firstOrFail();
+        $this->assertTrue((bool) $movement->is_auto);
+        $this->assertNull($movement->user_id);
+
+        $this->artisan('zones:backfill-engineering')
+            ->expectsOutputToContain('Placed 0 project(s)');
     }
 }

@@ -1,11 +1,11 @@
 {{-- The Zones board, fetched into the projects page's Zones tab.
 
      Kanban: one column per zone side by side, the zone's project cards stacked
-     down each column. Archived is not one of the columns - it is read through
-     the Archived toggle, which re-fetches this same fragment. --}}
+     down each column. Pre NTP and Archived are not columns - each is a box
+     opened from its own button, which re-fetches this same fragment. --}}
 <style>
-    /* Three tracks so the search box stays centred on the row while the archive
-       toggle sits hard against the right edge. The middle track is elastic, so
+    /* Three tracks so the search box stays centred on the row while the box
+       buttons (Pre NTP, Archived) sit hard against the right edge. The middle track is elastic, so
        the field grows with the row instead of sitting at a fixed small width. */
     .zone-board-filters {
         display: grid;
@@ -23,11 +23,18 @@
         width: 100%;
     }
 
+    .zone-board-boxes {
+        grid-column: 3;
+        justify-self: end;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.9rem;
+    }
+
     /* Squared off and lettered like the tab strips, so it belongs to the same
        set of controls instead of reading as a stray Bootstrap pill. */
     .zone-board-archive {
-        grid-column: 3;
-        justify-self: end;
         position: relative;
         display: inline-flex;
         align-items: center;
@@ -141,7 +148,7 @@
 
         .zone-board-finance-wrap,
         .zone-board-search,
-        .zone-board-archive {
+        .zone-board-boxes {
             grid-column: 1;
             justify-self: center;
         }
@@ -513,18 +520,24 @@
         <input type="text" id="zoneBoardSearch" value="{{ $search }}"
             placeholder="Search by project, code, customer or address" />
     </div>
-    @if ($isArchiveView)
-        <button type="button" class="btn zone-board-archive" data-zone-board-archived="0">
-            <i class="icofont-rounded-left me-2"></i>Back to Zones
-        </button>
-    @else
-        <button type="button" class="btn zone-board-archive" data-zone-board-archived="1">
-            <i class="icofont-archive me-2"></i>Archived
-            @if ($archivedCount)
-                <span class="zone-archive-count">{{ $archivedCount }}</span>
+    {{-- One button per box (Pre NTP, Archived). Inside a box, Back to Zones
+         takes its button's place and the other box stays one click away. --}}
+    <div class="zone-board-boxes">
+        @foreach ($boxes as $box)
+            @if ($openBox && $openBox->id === $box->id)
+                <button type="button" class="btn zone-board-archive" data-zone-board-box="">
+                    <i class="icofont-rounded-left me-2"></i>Back to Zones
+                </button>
+            @else
+                <button type="button" class="btn zone-board-archive" data-zone-board-box="{{ $box->slug }}">
+                    <i class="{{ $box->isArchive() ? 'icofont-archive' : 'icofont-hour-glass' }} me-2"></i>{{ $box->name }}
+                    @if ($boxCounts[$box->id] ?? 0)
+                        <span class="zone-archive-count">{{ $boxCounts[$box->id] }}</span>
+                    @endif
+                </button>
             @endif
-        </button>
-    @endif
+        @endforeach
+    </div>
 </div>
 
 {{-- Department filter, across the full width like the project page's own

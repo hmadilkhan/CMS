@@ -85,7 +85,7 @@ class ZoneBoardFinanceFilterTest extends TestCase
         $ppa = $this->financeOption('Prepaid PPA');
         $cash = $this->financeOption('Cash');
 
-        $this->projectIn('pre_ntp', 'Alpha', $ppa);
+        $this->projectIn('ntp', 'Alpha', $ppa);
         $this->projectIn('m1', 'Bravo', $ppa);
         $this->projectIn('ntp', 'Charlie', $cash);
         $this->projectIn('m2', 'Delta', null);

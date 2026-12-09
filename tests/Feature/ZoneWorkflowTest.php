@@ -122,7 +122,7 @@ class ZoneWorkflowTest extends TestCase
         return $project;
     }
 
-    public function test_the_five_zones_are_seeded_with_archived_kept_off_the_board(): void
+    public function test_the_five_zones_are_seeded_with_pre_ntp_and_archived_kept_off_the_columns(): void
     {
         $zones = app(ZoneService::class);
 
@@ -131,22 +131,23 @@ class ZoneWorkflowTest extends TestCase
             Zone::orderBy('order')->pluck('name')->all()
         );
 
-        $this->assertSame(['Pre NTP', 'NTP', 'M1', 'M2'], $zones->boardZones()->pluck('name')->all());
+        $this->assertSame(['NTP', 'M1', 'M2'], $zones->boardZones()->pluck('name')->all());
+        $this->assertSame(['Pre NTP', 'Archived'], $zones->boxedZones()->pluck('name')->all());
         $this->assertSame('Archived', $zones->archiveZone()->name);
-        $this->assertCount(5, $zones->movableZones(), 'The archive stays a valid move destination.');
+        $this->assertCount(5, $zones->movableZones(), 'Both boxes stay valid move destinations.');
     }
 
     /*
-     | Entry: Engineering complete (Engineering -> Permitting) enrolls a project
-     | with no zone at Pre NTP. Until 2026-12-03 Deal Review enrolled it and Site
-     | Survey promoted it to NTP; both were dropped at the client's request.
+     | Entry: arriving in Engineering enrolls a project with no zone at Pre NTP
+     | (since 2026-12-09; before, it was Engineering -> Permitting, and until
+     | 2026-12-03 Deal Review, with Site Survey promoting to NTP).
      */
 
-    public function test_engineering_to_permitting_enrolls_the_project_at_pre_ntp(): void
+    public function test_arriving_in_engineering_enrolls_the_project_at_pre_ntp(): void
     {
         $project = $this->projectFixture();
 
-        app(ZoneService::class)->handleDepartmentArrival($project, 4, 3);
+        app(ZoneService::class)->handleDepartmentArrival($project, 3);
 
         $this->assertSame('Pre NTP', $project->refresh()->zone->name);
         $this->assertDatabaseHas('project_zone_movements', [
@@ -156,39 +157,38 @@ class ZoneWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_deal_review_site_survey_and_engineering_no_longer_enroll_a_project(): void
+    public function test_coming_back_into_engineering_enrolls_a_project_with_no_zone(): void
     {
         $project = $this->projectFixture();
-        $zones = app(ZoneService::class);
 
-        // Created in Deal Review, then worked forward up to Engineering.
-        $zones->handleDepartmentArrival($project, 1);
-        $zones->handleDepartmentArrival($project->refresh(), 2, 1);
-        $zones->handleDepartmentArrival($project->refresh(), 3, 2);
-
-        $this->assertNull($project->refresh()->zone_id);
-    }
-
-    public function test_site_survey_no_longer_promotes_a_pre_ntp_project_to_ntp(): void
-    {
-        $project = $this->projectFixture();
-        $zones = app(ZoneService::class);
-
-        // One already on the board from before the change.
-        $zones->enroll($project);
-        $zones->handleDepartmentArrival($project->refresh(), 2, 1);
+        // Permitting -> Engineering: it is in Engineering, so it belongs in Pre NTP.
+        app(ZoneService::class)->handleDepartmentArrival($project, 3);
 
         $this->assertSame('Pre NTP', $project->refresh()->zone->name);
     }
 
-    public function test_coming_back_into_permitting_does_not_enroll_a_project(): void
+    public function test_deal_review_site_survey_and_permitting_do_not_enroll_a_project(): void
     {
         $project = $this->projectFixture();
+        $zones = app(ZoneService::class);
 
-        // Installation -> Permitting is a move back, not Engineering complete.
-        app(ZoneService::class)->handleDepartmentArrival($project, 4, 5);
+        $zones->handleDepartmentArrival($project, 1);
+        $zones->handleDepartmentArrival($project->refresh(), 2);
+        $zones->handleDepartmentArrival($project->refresh(), 4);
+        $zones->handleDepartmentArrival($project->refresh(), 5);
 
         $this->assertNull($project->refresh()->zone_id);
+    }
+
+    public function test_site_survey_does_not_promote_a_pre_ntp_project_to_ntp(): void
+    {
+        $project = $this->projectFixture();
+        $zones = app(ZoneService::class);
+
+        $zones->enroll($project);
+        $zones->handleDepartmentArrival($project->refresh(), 2);
+
+        $this->assertSame('Pre NTP', $project->refresh()->zone->name);
     }
 
     public function test_a_department_move_never_pulls_a_manually_moved_zone_backwards(): void
@@ -198,24 +198,139 @@ class ZoneWorkflowTest extends TestCase
         $user = $this->fundingManager();
         $this->actingAs($user);
 
-        $zones->handleDepartmentArrival($project, 4, 3);
+        $zones->handleDepartmentArrival($project, 3);
         $zones->move($project->refresh(), Zone::where('slug', 'm1')->value('id'), 'Funding approved.');
 
         // The project goes back to Engineering and forward again: its zone stays.
-        $zones->handleDepartmentArrival($project->refresh(), 3, 4);
-        $zones->handleDepartmentArrival($project->refresh(), 4, 3);
+        $zones->handleDepartmentArrival($project->refresh(), 3);
+        $zones->handleDepartmentArrival($project->refresh(), 4);
 
         $this->assertSame('M1', $project->refresh()->zone->name);
     }
 
-    public function test_a_project_that_never_made_the_entry_move_stays_out_of_zones(): void
+    public function test_moving_a_project_into_engineering_through_the_move_endpoint_enrolls_it(): void
     {
-        $project = $this->projectFixture(5);
+        \Illuminate\Support\Facades\Notification::fake();
+        \Illuminate\Support\Facades\Queue::fake();
 
-        app(ZoneService::class)->handleDepartmentArrival($project, 5, 4);
-        app(ZoneService::class)->handleDepartmentArrival($project->refresh(), 4);
+        $project = $this->projectFixture(2);
+        Department::firstOrCreate(['id' => 3], ['name' => 'Engineering']);
+        $engineeringLane = SubDepartment::create(['department_id' => 3, 'name' => 'Design Review']);
 
-        $this->assertNull($project->refresh()->zone_id);
+        $engineerUser = User::factory()->create(['user_type_id' => 2]);
+        $engineerUser->assignRole(Role::firstOrCreate(['name' => 'Manager']));
+        $engineer = \App\Models\Employee::create([
+            'name' => 'Engineering Manager',
+            'code' => 'EMP-ENG',
+            'email' => 'engineering.manager@example.com',
+            'phone' => '555-222-3333',
+            'user_id' => $engineerUser->id,
+        ]);
+        $engineer->department()->attach(3);
+
+        UserType::firstOrCreate(['name' => 'Admin']);
+        $admin = User::factory()->create(['user_type_id' => 1]);
+        $admin->assignRole(Role::firstOrCreate(['name' => 'Super Admin']));
+
+        $this->actingAs($admin)->post(route('move.project'), [
+            'projectId' => $project->id,
+            'departmentId' => 3,
+            'subDepartmentId' => $engineeringLane->id,
+            'taskId' => Task::where('project_id', $project->id)->value('id'),
+            'notes' => 'Survey done.',
+        ])->assertOk()->assertJson(['status' => 200]);
+
+        $this->assertSame(3, (int) $project->refresh()->department_id);
+        $this->assertSame('Pre NTP', $project->zone?->name);
+    }
+
+    /*
+     | The first Permit Approval Date moves a Pre NTP project to NTP, which puts
+     | it on the board as a card (since 2026-12-09).
+     */
+
+    public function test_the_permit_approval_date_moves_a_pre_ntp_project_to_ntp(): void
+    {
+        $project = $this->projectFixture();
+        $zones = app(ZoneService::class);
+        $zones->enroll($project);
+
+        $this->assertTrue($zones->handlePermitApproval($project->refresh()));
+
+        $this->assertSame('NTP', $project->refresh()->zone->name);
+        $this->assertDatabaseHas('project_zone_movements', [
+            'project_id' => $project->id,
+            'from_zone_id' => Zone::where('slug', 'pre_ntp')->value('id'),
+            'to_zone_id' => Zone::where('slug', 'ntp')->value('id'),
+            'is_auto' => true,
+            'user_id' => null,
+        ]);
+    }
+
+    public function test_the_permit_approval_date_never_moves_a_project_out_of_another_zone(): void
+    {
+        $zones = app(ZoneService::class);
+        $this->actingAs($this->fundingManager());
+
+        $none = $this->projectFixture();
+        $this->assertFalse($zones->handlePermitApproval($none));
+        $this->assertNull($none->refresh()->zone_id);
+
+        $m1 = $this->projectFixture();
+        $zones->enroll($m1);
+        $zones->move($m1->refresh(), Zone::where('slug', 'm1')->value('id'));
+        $this->assertFalse($zones->handlePermitApproval($m1->refresh()));
+        $this->assertSame('M1', $m1->refresh()->zone->name);
+    }
+
+    public function test_a_project_that_was_in_ntp_before_is_not_moved_again(): void
+    {
+        $project = $this->projectFixture();
+        $zones = app(ZoneService::class);
+        $this->actingAs($this->fundingManager());
+
+        $zones->enroll($project);
+        $zones->handlePermitApproval($project->refresh());
+
+        // The Funding Manager puts it back in Pre NTP; the date is cleared and
+        // entered again - it stays where they put it.
+        $zones->move($project->refresh(), Zone::where('slug', 'pre_ntp')->value('id'));
+        $this->assertFalse($zones->handlePermitApproval($project->refresh()));
+
+        $this->assertSame('Pre NTP', $project->refresh()->zone->name);
+    }
+
+    public function test_saving_the_permit_approval_date_moves_the_project_only_the_first_time(): void
+    {
+        $project = $this->projectFixture(4);
+        Department::firstOrCreate(['id' => 4], ['name' => 'Permitting']);
+        $zones = app(ZoneService::class);
+        $zones->enroll($project);
+        $ntp = Zone::where('slug', 'ntp')->value('id');
+        $preNtp = Zone::where('slug', 'pre_ntp')->value('id');
+
+        $admin = User::factory()->create(['user_type_id' => 1]);
+        $admin->assignRole(Role::firstOrCreate(['name' => 'Super Admin']));
+        $this->actingAs($admin);
+
+        $save = fn (?string $date) => Livewire::test(\App\Livewire\Project\ProjectFields\EditFields::class, ['project' => $project->fresh()])
+            ->set('permitting_approval_date', $date)
+            ->call('updateProjectFields')
+            ->assertSet('messageType', 'success');
+
+        // Saving the form without the date moves nothing.
+        $save(null);
+        $this->assertSame($preNtp, (int) $project->refresh()->zone_id);
+
+        // First entry: Pre NTP -> NTP.
+        $save('2026-12-09');
+        $this->assertSame($ntp, (int) $project->refresh()->zone_id);
+
+        // Back to Pre NTP by hand, then the date cleared and entered again.
+        $zones->move($project->refresh(), $preNtp);
+        $save(null);
+        $save('2026-12-10');
+        $this->assertSame($preNtp, (int) $project->refresh()->zone_id);
     }
 
     public function test_an_enrolled_project_page_shows_a_tab_for_every_zone(): void
@@ -326,41 +441,66 @@ class ZoneWorkflowTest extends TestCase
 
     public function test_the_board_lists_enrolled_projects_as_kanban_columns(): void
     {
-        $project = $this->projectFixture();
         $zones = app(ZoneService::class);
-        $zones->enroll($project);
+        $this->actingAs($this->fundingManager());
+
+        $waiting = $this->projectFixture();
+        $waiting->update(['code' => '9201']);
+        $zones->enroll($waiting);
+
+        $permitted = $this->projectFixture();
+        $permitted->update(['code' => '9202']);
+        $zones->enroll($permitted);
+        $zones->handlePermitApproval($permitted->refresh());
 
         $archived = $this->projectFixture();
+        $archived->update(['code' => '9203']);
         $zones->enroll($archived);
-        $this->actingAs($this->fundingManager());
         $zones->move($archived->refresh(), $zones->archiveZone()->id);
 
-        $board = $this->actingAs($this->fundingManager())
-            ->get(route('zones.board'))
-            ->assertOk()
-            ->getContent();
+        $board = $this->get(route('zones.board'))->assertOk()->getContent();
 
-        // One column per open zone, the archive kept off the board. Matched on
+        // One column per open zone; Pre NTP and Archived are boxes. Matched on
         // the column header itself: "Archived" is also a department, so it
         // legitimately appears in the board's department filter strip.
         $columnHeader = fn (string $zone) => 'icofont-layers me-2"></i>'.$zone;
 
-        $this->assertSame(4, substr_count($board, 'class="zone-column"'));
-        $this->assertStringContainsString($columnHeader('Pre NTP'), $board);
+        $this->assertSame(3, substr_count($board, 'class="zone-column"'));
+        $this->assertStringContainsString($columnHeader('NTP'), $board);
+        $this->assertStringNotContainsString($columnHeader('Pre NTP'), $board);
         $this->assertStringNotContainsString($columnHeader('Archived'), $board);
+
+        // The permitted project is a card on the board; the other two are not.
+        $this->assertStringContainsString('9202', $board);
+        $this->assertStringNotContainsString('9201', $board);
+        $this->assertStringNotContainsString('9203', $board);
+
+        // Each box has its own button.
+        $this->assertStringContainsString('data-zone-board-box="pre_ntp"', $board);
+        $this->assertStringContainsString('data-zone-board-box="archived"', $board);
 
         // The card is the projects page card.
         $this->assertStringContainsString('class="card project-card border-0"', $board);
         $this->assertStringContainsString('progress-modern', $board);
 
-        // The archived one is read through the same fragment's archive view.
-        $archiveBoard = $this->actingAs($this->fundingManager())
-            ->get(route('zones.board', ['archived' => 1]))
-            ->assertOk()
-            ->getContent();
+        // The Pre NTP box: its one column and nothing else.
+        $preNtpBox = $this->get(route('zones.board', ['box' => 'pre_ntp']))->assertOk()->getContent();
+        $this->assertSame(1, substr_count($preNtpBox, 'class="zone-column"'));
+        $this->assertStringContainsString($columnHeader('Pre NTP'), $preNtpBox);
+        $this->assertStringContainsString('9201', $preNtpBox);
+        $this->assertStringNotContainsString('9202', $preNtpBox);
+        $this->assertStringContainsString('data-zone-board-box=""', $preNtpBox, 'A box offers the way back.');
 
-        $this->assertSame(1, substr_count($archiveBoard, 'class="zone-column"'));
-        $this->assertStringContainsString($columnHeader('Archived'), $archiveBoard);
+        // The archive, by its new name and the older archived=1.
+        foreach ([['box' => 'archived'], ['archived' => 1]] as $query) {
+            $archiveBox = $this->get(route('zones.board', $query))->assertOk()->getContent();
+            $this->assertSame(1, substr_count($archiveBox, 'class="zone-column"'));
+            $this->assertStringContainsString($columnHeader('Archived'), $archiveBox);
+            $this->assertStringContainsString('9203', $archiveBox);
+        }
+
+        // A slug that is not a box falls back to the columns.
+        $this->assertSame(3, substr_count($this->get(route('zones.board', ['box' => 'm1']))->getContent(), 'class="zone-column"'));
     }
 
     public function test_each_lane_is_ordered_by_sold_date_oldest_first(): void
@@ -386,7 +526,7 @@ class ZoneWorkflowTest extends TestCase
         }
 
         $board = $this->actingAs($this->fundingManager())
-            ->get(route('zones.board'))
+            ->get(route('zones.board', ['box' => 'pre_ntp']))
             ->assertOk()
             ->getContent();
 

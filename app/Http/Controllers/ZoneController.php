@@ -38,17 +38,19 @@ class ZoneController extends Controller
     /**
      * The board itself, as a fragment for the projects page's Zones tab.
      *
-     * `archived=1` swaps the open lanes for the archive, which is otherwise kept
-     * off the board entirely.
+     * The columns are the `show_in_list` zones (NTP, M1, M2). Pre NTP and
+     * Archived are boxes: `box=<slug>` swaps the columns for that one zone.
+     * `archived=1` is the older spelling of `box=archived` and still works.
      */
     public function board(Request $request)
     {
-        $showArchive = $request->boolean('archived');
-        $archive = $this->zones->archiveZone();
+        $boxes = $this->zones->boxedZones();
+        $boxSlug = $request->boolean('archived')
+            ? config('zones.archived_zone', 'archived')
+            : (string) $request->input('box', '');
+        $openBox = $boxes->firstWhere('slug', $boxSlug);
 
-        $lanes = $showArchive && $archive
-            ? collect([$archive])
-            : $this->zones->boardZones();
+        $lanes = $openBox ? collect([$openBox]) : $this->zones->boardZones();
 
         return view('zones.partials.board', [
             'lanes' => $lanes,
@@ -58,9 +60,10 @@ class ZoneController extends Controller
             'financeOptions' => $this->financeOptions(),
             'financeFilter' => (string) $request->input('finance', 'all'),
             'search' => (string) $request->input('search', ''),
-            'archivedCount' => $this->archivedCount(),
+            'boxes' => $boxes,
+            'boxCounts' => $this->boxCounts($boxes),
+            'openBox' => $openBox,
             'movableZones' => $this->zones->movableZones(),
-            'isArchiveView' => $showArchive,
         ]);
     }
 
@@ -433,10 +436,14 @@ class ZoneController extends Controller
             ->get(['id', 'name']);
     }
 
-    private function archivedCount(): int
+    /** How many projects each box holds, keyed by zone id - the badge on its button. */
+    private function boxCounts($boxes): array
     {
-        $archive = $this->zones->archiveZone();
-
-        return $archive ? Project::where('zone_id', $archive->id)->count() : 0;
+        return Project::whereIn('zone_id', $boxes->pluck('id'))
+            ->selectRaw('zone_id, count(*) as total')
+            ->groupBy('zone_id')
+            ->pluck('total', 'zone_id')
+            ->map(fn ($total) => (int) $total)
+            ->all();
     }
 }
