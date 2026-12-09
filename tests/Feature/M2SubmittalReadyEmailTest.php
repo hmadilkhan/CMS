@@ -23,7 +23,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * Entering a project's System Activation Date for the first time emails every
+ * Entering a project's PTO Approval Date for the first time emails every
  * Funding Manager: "Project Ready for M2 Submittal - <project>".
  */
 class M2SubmittalReadyEmailTest extends TestCase
@@ -40,8 +40,8 @@ class M2SubmittalReadyEmailTest extends TestCase
 
     private function project(): Project
     {
-        Department::firstOrCreate(['id' => 10], ['name' => 'Activation']);
-        SubDepartment::firstOrCreate(['id' => 1], ['department_id' => 10, 'name' => 'Activation']);
+        Department::firstOrCreate(['id' => 7], ['name' => 'PTO']);
+        SubDepartment::firstOrCreate(['id' => 1], ['department_id' => 7, 'name' => 'PTO Submitted']);
 
         $customer = Customer::create([
             'first_name' => 'Mtwo',
@@ -76,7 +76,7 @@ class M2SubmittalReadyEmailTest extends TestCase
 
         return Project::create([
             'customer_id' => $customer->id,
-            'department_id' => 10,
+            'department_id' => 7,
             'sub_department_id' => 1,
             'project_name' => 'Mtwo-Customer - 12 Main St',
             'code' => '9303',
@@ -86,23 +86,23 @@ class M2SubmittalReadyEmailTest extends TestCase
         ]);
     }
 
-    private function enterActivationDate(Project $project, ?string $before, ?string $after): void
+    private function enterPtoDate(Project $project, ?string $before, ?string $after): void
     {
         app(ProjectDateChangeNotifier::class)->notify(
             $project,
-            ['system_activation_date' => $before],
-            ['system_activation_date' => $after]
+            ['pto_approval_date' => $before],
+            ['pto_approval_date' => $after]
         );
     }
 
-    public function test_a_first_system_activation_date_emails_every_funding_manager(): void
+    public function test_a_first_pto_approval_date_emails_every_funding_manager(): void
     {
         Queue::fake();
         $first = $this->fundingManager();
         $second = $this->fundingManager();
         $notFunding = User::factory()->create(['email_preference' => 1]);
 
-        $this->enterActivationDate($this->project(), null, '2026-12-09');
+        $this->enterPtoDate($this->project(), null, '2026-12-09');
 
         Queue::assertPushed(SendM2SubmittalReadyEmailJob::class, 2);
         Queue::assertPushed(SendM2SubmittalReadyEmailJob::class, fn ($job) => $job->user->is($first));
@@ -117,24 +117,38 @@ class M2SubmittalReadyEmailTest extends TestCase
         $this->fundingManager();
         $project = $this->project();
 
-        $this->enterActivationDate($project, '2026-12-01', '2026-12-09');
-        $this->enterActivationDate($project, '2026-12-09', null);
-        $this->enterActivationDate($project, '2026-12-09', '2026-12-09');
+        $this->enterPtoDate($project, '2026-12-01', '2026-12-09');
+        $this->enterPtoDate($project, '2026-12-09', null);
+        $this->enterPtoDate($project, '2026-12-09', '2026-12-09');
 
         Queue::assertNotPushed(SendM2SubmittalReadyEmailJob::class);
     }
 
-    public function test_the_sales_person_is_not_emailed_about_the_activation_date(): void
+    public function test_the_system_activation_date_no_longer_sends_it(): void
+    {
+        Queue::fake();
+        $this->fundingManager();
+
+        app(ProjectDateChangeNotifier::class)->notify(
+            $this->project(),
+            ['system_activation_date' => null],
+            ['system_activation_date' => '2026-12-09']
+        );
+
+        Queue::assertNotPushed(SendM2SubmittalReadyEmailJob::class);
+    }
+
+    public function test_the_sales_person_still_gets_their_pto_email(): void
     {
         Queue::fake();
         $this->fundingManager();
         $project = $this->project();
         $project->update(['sales_partner_user_id' => User::factory()->create()->id]);
 
-        $this->enterActivationDate($project->refresh(), null, '2026-12-09');
+        $this->enterPtoDate($project->refresh(), null, '2026-12-09');
 
         Queue::assertPushed(SendM2SubmittalReadyEmailJob::class, 1);
-        Queue::assertNotPushed(SendProjectDateUpdatedEmailJob::class);
+        Queue::assertPushed(SendProjectDateUpdatedEmailJob::class, 1);
     }
 
     public function test_saving_the_date_on_the_project_page_sends_it(): void
@@ -147,7 +161,7 @@ class M2SubmittalReadyEmailTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(EditFields::class, ['project' => $project])
-            ->set('system_activation_date', '2026-12-09')
+            ->set('pto_approval_date', '2026-12-09')
             ->call('updateProjectFields')
             ->assertSet('messageType', 'success');
 

@@ -9,10 +9,9 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
- * Tells a Funding Manager that a project's system is activated, so its M2 can
- * be submitted. Sent once per Funding Manager when the System Activation Date
- * (Activation department) is first entered - see
- * ProjectDateChangeNotifier.
+ * Tells a Funding Manager that a project's PTO is approved, so its M2 can be
+ * submitted. Sent once per Funding Manager when the PTO Approval Date is first
+ * entered - see ProjectDateChangeNotifier.
  */
 class M2SubmittalReadyNotification extends Notification
 {

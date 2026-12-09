@@ -119,7 +119,7 @@ return [
         'per_user' => true,
         'name' => 'Project Ready for M2 Submittal',
         'group' => 'Projects',
-        'description' => 'Sent to every Funding Manager when a project\'s System Activation Date is first entered. A revised date does not send it again.',
+        'description' => 'Sent to every Funding Manager when a project\'s PTO Approval Date is first entered. A revised date does not send it again.',
         'records' => ['project', 'customer'],
         'placeholders' => [
             'recipient_name' => 'Name of the Funding Manager receiving the email',

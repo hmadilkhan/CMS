@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Log;
  * Emails the project's sales person whenever one of the milestone dates below
  * is entered or changed, and every Funding Manager when the Permit Approval
  * Date (ready for NTP submittal), the Inspection Approval Date (ready for M1
- * submittal) or the System Activation Date (ready for M2 submittal) is first
+ * submittal) or the PTO Approval Date (ready for M2 submittal) is first
  * entered. The date
  * columns are written through query-builder mass updates (which skip model
  * events), so every write site calls this service explicitly with the values
@@ -137,13 +137,13 @@ class ProjectDateChangeNotifier
     /**
      * Dates whose FIRST entry tells every Funding Manager a submittal is
      * ready, with the job that sends it: the permit approved -> NTP, the
-     * inspection approved -> M1, the system activated -> M2. A date here need
+     * inspection approved -> M1, PTO approved -> M2. A date here need
      * not be in TRACKED_FIELDS: those are the ones the sales person hears of.
      */
     public const FUNDING_MANAGER_EMAILS = [
         'permitting_approval_date' => SendNtpSubmittalReadyEmailJob::class,
         'inspection_approval_date' => SendM1SubmittalReadyEmailJob::class,
-        'system_activation_date' => SendM2SubmittalReadyEmailJob::class,
+        'pto_approval_date' => SendM2SubmittalReadyEmailJob::class,
     ];
 
     /**

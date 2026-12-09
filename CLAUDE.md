@@ -1017,12 +1017,13 @@ Clearing the date and entering it again counts as a first entry, so it sends
 again (as NTP does). Covered by `M1SubmittalReadyEmailTest`.
 
 **Project Ready for M2 Submittal** (`m2_submittal_ready`, per user): the same
-for the **System Activation Date** (Activation department, id 10, the one
-after PTO) - "Project Ready for M2 Submittal - <project>" / "<project> is
-ready for M2 submittal - <finance option>". This date is NOT in
-`TRACKED_FIELDS`, so the sales person hears nothing: the Funding Manager dates
-are detected on their own (`firstEntries`), and write sites read the old
-values through `ProjectDateChangeNotifier::watchedFields()` (both lists) - never
+for the **PTO Approval Date** - "Project Ready for M2 Submittal - <project>" /
+"<project> is ready for M2 submittal - <finance option>". (It was the System
+Activation Date for a day; the client moved it to PTO on 2026-12-09. The
+activation date now sends nothing.) The Funding Manager dates are detected on
+their own (`firstEntries`), separate from the sales person's `TRACKED_FIELDS`,
+so a date can be in one list only; write sites read the old values through
+`ProjectDateChangeNotifier::watchedFields()` (both lists) - never
 `array_keys(TRACKED_FIELDS)`, or a date only in `FUNDING_MANAGER_EMAILS` looks
 newly entered on every save. Covered by `M2SubmittalReadyEmailTest`.
 
