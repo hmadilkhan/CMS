@@ -226,6 +226,17 @@ partial amount still goes through the drawer. Payments and payables can be
 ticked together (the bar counts them apart, says "received / paid"); the pay
 run controls appear only for payables and send only payable ids.
 
+**Deleting Other Payables** (added 2026-12-10, client request). Other
+Payables rows - open, part paid or paid - can be deleted by a user with the
+Other Payables section AND `Account Transactions Edit` (page config
+`canDeleteOther`): a Delete button in the drawer, and a tick box on every row
+(paid ones too) whose bulk bar offers "Delete N payables". Same endpoint as
+below (`delete-received`, `TransactionPortalService::DELETABLE_SECTIONS`); each
+row is soft-deleted with its payments by `deletePayable()` and logged ("deleted
+the payable from the Transaction Portal"), so it can be restored. Commission /
+Labor / Material rows are still not deletable here (422, whole batch refused).
+A finance-milestone row deleted here is not raised again (its event stays).
+
 **Deleting received payments (duplicates).** Actual AR rows take a tick box
 (and the drawer a Delete button) only for a user with the Actual AR section
 AND `Account Transactions Edit` (`PERMISSION_DELETE`; page config `canDelete`).

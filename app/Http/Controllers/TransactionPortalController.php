@@ -61,6 +61,8 @@ class TransactionPortalController extends Controller
                 'deleteUrl' => route('transaction-portal.delete-received'),
                 // Received payments (Actual AR) can be ticked and deleted only with both permissions.
                 'canDelete' => in_array('aar', $sections, true) && $user->can(TransactionPortalService::PERMISSION_DELETE),
+                // Other Payables rows (open or paid) likewise.
+                'canDeleteOther' => in_array('oth', $sections, true) && $user->can(TransactionPortalService::PERMISSION_DELETE),
                 // "+ New": the sections this user may add to, and what the form needs.
                 'creatable' => $this->portal->creatableSections($user),
                 'createUrl' => route('transaction-portal.store'),
@@ -329,9 +331,10 @@ class TransactionPortalController extends Controller
     }
 
     /**
-     * Delete received payments (Actual AR rows), e.g. duplicates. Needs the
-     * Actual AR section's permission (checked per row) AND Account Transactions
-     * Edit; only a closed positive row qualifies. Soft delete, logged.
+     * Delete received payments (Actual AR rows), e.g. duplicates, and Other
+     * Payables rows (open or paid). Needs the row's section permission (checked
+     * per row) AND Account Transactions Edit; no other section's rows qualify.
+     * Soft delete, logged.
      */
     public function deleteReceived(Request $request)
     {
@@ -346,12 +349,14 @@ class TransactionPortalController extends Controller
         $records = collect($validated['items'])->unique()->map(function ($item) use ($request) {
             [$record, $section] = $this->resolve($request, $item);
 
-            abort_unless($section === 'aar', 422, 'Only received payments (Actual AR) can be deleted here.');
+            abort_unless(in_array($section, TransactionPortalService::DELETABLE_SECTIONS, true), 422, 'Only received payments (Actual AR) and Other Payables can be deleted here.');
 
-            return $record;
+            return [$record, $section];
         });
 
-        $records->each(fn ($record) => $this->portal->deleteReceived($record));
+        $records->each(fn ($pair) => $pair[1] === 'oth'
+            ? $this->portal->deletePayable($pair[0])
+            : $this->portal->deleteReceived($pair[0]));
 
         return response()->json(['deleted' => $records->count()]);
     }

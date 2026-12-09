@@ -47,6 +47,9 @@ class TransactionPortalService
     /** Deleting a received payment also needs the Account Transactions edit permission. */
     public const PERMISSION_DELETE = 'Account Transactions Edit';
 
+    /** Sections whose rows may be deleted from the portal (with PERMISSION_DELETE). */
+    public const DELETABLE_SECTIONS = ['aar', 'oth'];
+
     /**
      * Adding a transaction from the portal: the project page's Add button needs
      * the same. Expected AR is the exception - see creatableSections().
@@ -644,6 +647,28 @@ class TransactionPortalService
                 ->withProperties($transaction->only(['project_id', 'payee', 'milestone', 'amount', 'transaction_date', 'settled_amount', 'settled_date', 'transaction_details']))
                 ->setEvent('deleted')
                 ->log(($user?->name ?? 'System').' deleted the received payment from the Transaction Portal.');
+        });
+    }
+
+    /**
+     * Delete an Other Payables row (open, part paid or paid), e.g. one entered
+     * by mistake. Soft delete with its payments, logged, so it can be restored.
+     * A finance milestone that raised it does not raise it again (its event stays).
+     */
+    public function deletePayable(AccountTransaction $transaction): void
+    {
+        DB::transaction(function () use ($transaction) {
+            $transaction->payments()->get()->each->delete();
+            $transaction->delete();
+
+            $user = auth()->user();
+
+            activity('AccountTransaction')
+                ->performedOn($transaction)
+                ->causedBy($user)
+                ->withProperties($transaction->only(['project_id', 'payee', 'milestone', 'amount', 'transaction_date', 'due_date', 'status', 'settled_amount', 'settled_date', 'transaction_details']))
+                ->setEvent('deleted')
+                ->log(($user?->name ?? 'System').' deleted the payable from the Transaction Portal.');
         });
     }
 

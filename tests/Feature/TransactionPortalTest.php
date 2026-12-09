@@ -721,6 +721,48 @@ class TransactionPortalTest extends TestCase
         $this->assertNotSoftDeleted($handEntered);
     }
 
+    public function test_other_payables_can_be_deleted_open_or_paid_with_the_edit_permission(): void
+    {
+        $project = $this->project();
+        $open = $this->transaction($project, ['payee' => 'supplier', 'amount' => -9072, 'milestone' => 'Panels', 'transaction_date' => '2026-11-05']);
+        $paid = $this->transaction($project, ['payee' => 'others', 'amount' => -500, 'milestone' => 'Office', 'transaction_date' => '2026-11-03']);
+        $labor = $this->transaction($project, ['payee' => 'sub_contractor', 'amount' => -4560, 'transaction_date' => '2026-10-27']);
+
+        $finance = $this->finance();
+        $this->actingAs($finance)->postJson(route('transaction-portal.settle'), ['items' => ['t'.$paid->id], 'date' => '2026-11-04'])->assertOk();
+        $this->assertSame('Closed', $paid->refresh()->status);
+        $this->assertSame(1, $paid->payments()->count());
+
+        // The portal permissions alone are not enough to delete.
+        $this->actingAs($finance)->get(route('transaction-portal.index'))->assertSee('"canDeleteOther":false', false);
+        $this->actingAs($finance)->postJson(route('transaction-portal.delete-received'), ['items' => ['t'.$open->id]])->assertForbidden();
+
+        $editor = $this->user('Finance Editor', [
+            TransactionPortalService::PERMISSION_PAGE,
+            TransactionPortalService::PERMISSION_EXPECTED,
+            TransactionPortalService::PERMISSION_OTHER,
+            TransactionPortalService::PERMISSION_DELETE,
+        ]);
+        $this->actingAs($editor)->get(route('transaction-portal.index'))->assertSee('"canDeleteOther":true', false);
+
+        // Labor / Commission payables are not deletable here: one stops the whole batch.
+        $this->actingAs($editor)->postJson(route('transaction-portal.delete-received'), ['items' => ['t'.$open->id, 't'.$labor->id]])->assertStatus(422);
+        $this->assertNotSoftDeleted($open);
+
+        $this->actingAs($editor)->postJson(route('transaction-portal.delete-received'), ['items' => ['t'.$open->id, 't'.$paid->id]])
+            ->assertOk()->assertJsonPath('deleted', 2);
+
+        $this->assertSoftDeleted($open);
+        $this->assertSoftDeleted($paid);
+        $this->assertSame(0, $paid->payments()->count(), 'Its payments go with it.');
+        $this->assertNotSoftDeleted($labor);
+        $this->assertDatabaseHas('activity_log', ['subject_id' => $open->id, 'event' => 'deleted', 'description' => $editor->name.' deleted the payable from the Transaction Portal.']);
+
+        $rows = collect($this->actingAs($editor)->getJson(route('transaction-portal.data', $this->week()))->json('rows'))->keyBy('id');
+        $this->assertFalse($rows->has('t'.$open->id));
+        $this->assertFalse($rows->has('t'.$paid->id));
+    }
+
     /** Marks a transaction as raised by a finance milestone, the way FinanceMilestoneService records it. */
     private function raisedByMilestone(AccountTransaction $transaction, string $key): void
     {

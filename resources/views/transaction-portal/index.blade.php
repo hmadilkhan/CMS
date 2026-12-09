@@ -617,12 +617,16 @@
         oth: [['Project Name', link], ['Payee', r => txt(r.payee)], ['Milestone', r => txt(r.milestone)], ['Date', r => us(r.date)], ['Payable Amount', r => money(amt(r)), 'num'], ['Days Overdue', daysOver], ['Status', r => (chip(r) || statusChip(r)) + runChip(r) + twinChip(r)]]
     };
 
+    // Rows this user may delete: received payments (Actual AR, e.g. duplicates)
+    // and Other Payables, open or paid.
+    const canDel = b => (b === 'aar' && !!CFG.canDelete) || (b === 'oth' && !!CFG.canDeleteOther);
     // Rows that take a tick box: every payable, and Expected AR (bulk "Mark as received").
     // Actual AR too, for whoever may delete received payments (e.g. duplicates).
-    const canPick = b => b === 'ear' || B[b].kind === 'out' || (b === 'aar' && !!CFG.canDelete);
+    const canPick = b => b === 'ear' || B[b].kind === 'out' || canDel(b);
     function pick(r) {
         if (!canPick(r.b)) return '';
-        if ((r.status !== 'Open' && r.b !== 'aar') || batchDone(r)) return '<span class="paid-mark" aria-hidden="true">✓</span>';
+        // A paid Other Payable keeps its tick box for whoever may delete it.
+        if (((r.status !== 'Open' && r.b !== 'aar') || batchDone(r)) && !(r.b === 'oth' && canDel('oth'))) return '<span class="paid-mark" aria-hidden="true">✓</span>';
         return '<input type="checkbox" class="pick" data-id="' + esc(r.id) + '"' + (S.sel.has(r.id) ? ' checked' : '') + ' aria-label="Select ' + esc(r.project) + ' ' + B[r.b].short + '">';
     }
     function itemHTML(r) {
@@ -749,7 +753,9 @@
     function renderBulk() {
         const bar = $('bulk');
         const picked = [...S.sel].map(byId).filter(r => r && r.status === 'Open' && !batchDone(r));
-        const dels = receivedPicked();
+        const dels = deletablePicked();
+        // Ticked rows that can only be deleted (received payments, paid Other Payables).
+        const delOnly = dels.filter(r => !picked.includes(r));
         if (!picked.length && !dels.length) { bar.hidden = true; bar.innerHTML = ''; return; }
         // Money in (Expected AR payments) and money out (payables) are counted apart;
         // a batch is for payables only; received payments (Actual AR) can only be deleted.
@@ -761,7 +767,7 @@
             ins.length ? plural(ins.length, 'payment') + ' · <span class="mono">' + money(sum(ins)) + '</span>' : '',
             outs.length ? plural(outs.length, 'payable') + ' · <span class="mono">' + money(sumPayNow(outs)) + '</span>' +
                 (outs.some(r => r.payRun && partOf(r)) ? ' <small>(batch part of ' + plural(outs.filter(r => r.payRun && partOf(r)).length, 'payable') + ')</small>' : '') : '',
-            dels.length ? plural(dels.length, 'received payment') + ' · <span class="mono">' + money(sum(dels)) + '</span>' : ''
+            delOnly.length ? delLabel(delOnly) + ' · <span class="mono">' + money(sum(delOnly)) + '</span>' : ''
         ].filter(Boolean).join(' and ');
         bar.hidden = false;
         bar.innerHTML = '<span>' + what + ' selected</span>' +
@@ -774,23 +780,32 @@
                 ? '<label for="bulk-date">' + (verb === 'paid' ? 'Paid on' : verb === 'received' ? 'Received on' : 'Received / paid on') + ' <input type="date" id="bulk-date" value="' + esc(keepDate) + '"></label>'
                 : '') +
             '<button type="button" class="link-btn" id="bulk-clear">Clear</button>' +
-            (dels.length ? '<button type="button" class="tp-btn danger" id="bulk-delete">Delete ' + plural(dels.length, 'received payment') + '</button>' : '') +
+            (dels.length ? '<button type="button" class="tp-btn danger" id="bulk-delete">Delete ' + delLabel(dels) + '</button>' : '') +
             (picked.length ? '<button type="button" class="tp-btn primary" id="bulk-paid">Mark as ' + verb + '</button>' : '');
     }
 
-    // Ticked received payments (Actual AR), the only rows that can be deleted here.
-    const receivedPicked = () => [...S.sel].map(byId).filter(r => r && r.b === 'aar');
+    // Ticked rows that can be deleted here: received payments (Actual AR) and Other Payables.
+    const deletablePicked = () => [...S.sel].map(byId).filter(r => r && canDel(r.b));
+    const delLabel = list => list.every(r => r.b === 'aar') ? plural(list.length, 'received payment')
+        : list.every(r => r.b === 'oth') ? plural(list.length, 'payable') : plural(list.length, 'row');
 
-    // Confirm, then delete received payments. Warns when a commission was raised
-    // after one of them was received: deleting the payment does not take it back.
-    async function deleteReceived(ids, button) {
-        const list = ids.map(byId).filter(r => r && r.b === 'aar');
+    // Confirm, then delete received payments and Other Payables. Warns when a
+    // commission was raised after a payment was received: deleting the payment
+    // does not take it back.
+    async function deleteRows(ids, button) {
+        const list = ids.map(byId).filter(r => r && canDel(r.b));
         if (!list.length) return;
-        const raised = [...new Set(list.filter(r => r.commissionAfter).map(r => r.project))];
-        const message = 'Delete ' + plural(list.length, 'received payment') + ' (' + money(sum(list)) + ')?\n\n' +
-            list.slice(0, 8).map(r => '• ' + r.project + ' · ' + (r.milestone || '') + ' · ' + money(r.amount) + ' · received ' + us(r.received)).join('\n') +
+        const received = list.filter(r => r.b === 'aar'), payables = list.filter(r => r.b === 'oth');
+        const raised = [...new Set(received.filter(r => r.commissionAfter).map(r => r.project))];
+        const line = r => r.b === 'aar'
+            ? '• ' + r.project + ' · ' + (r.milestone || '') + ' · ' + money(r.amount) + ' · received ' + us(r.received)
+            : '• ' + r.project + ' · ' + (r.payee || 'No payee') + (r.milestone ? ' · ' + r.milestone : '') + ' · ' + money(r.amount) + ' · ' + (r.status === 'Open' ? 'due ' + us(r.due) : 'paid' + (r.paidOn ? ' ' + us(r.paidOn) : ''));
+        const message = 'Delete ' + delLabel(list) + ' (' + money(sum(list)) + ')?\n\n' +
+            list.slice(0, 8).map(line).join('\n') +
             (list.length > 8 ? '\n• … and ' + (list.length - 8) + ' more' : '') +
-            '\n\nThey are removed from Account Transactions (the activity log keeps a record). A payment that is one of several on its row removes only that payment; the row is expected again for it.' +
+            '\n\nThey are removed from Account Transactions (the activity log keeps a record).' +
+            (received.length ? ' A received payment that is one of several on its row removes only that payment; the row is expected again for it.' : '') +
+            (payables.some(r => r.paid > 0 || r.status !== 'Open') ? ' The payments recorded on a payable go with it.' : '') +
             (raised.length ? '\n\nCommission was already raised on ' + raised.join(', ') + ' after these were received. Deleting the payment does NOT take that commission back - check Commission Payable.' : '');
         if (!window.confirm(message)) return;
         if (button) button.disabled = true;
@@ -798,7 +813,7 @@
             const json = await post(CFG.deleteUrl, { items: list.map(r => r.id) });
             list.forEach(r => S.sel.delete(r.id));
             closeDrawer();
-            toast(plural(json.deleted, 'received payment') + ' deleted · ' + money(sum(list)) + '.');
+            toast(delLabel(list) + ' deleted · ' + money(sum(list)) + '.');
             await load();
         } catch (err) {
             toast(err.message);
@@ -841,7 +856,7 @@
             rows = json.rows;
             groups = json.groups || [];
             truncated = !!json.truncated;
-            S.sel.forEach(id => { const r = byId(id); if (!r || (r.status !== 'Open' && r.b !== 'aar')) S.sel.delete(id); });
+            S.sel.forEach(id => { const r = byId(id); if (!r || (r.status !== 'Open' && !canDel(r.b))) S.sel.delete(id); });
         } catch (err) {
             if (seq === loadSeq) toast('The transactions could not be loaded. Refresh the page to try again.');
         } finally {
@@ -908,7 +923,7 @@
         if (r.file) extra += '<div class="box"><h4>Invoice file</h4><span class="file">📄 ' + esc(r.file) + '</span><p>Uploaded on the project’s Invoices tab.</p></div>';
         if (out && !open) extra += '<div class="box"><h4>Paid' + (r.paidOn ? ' on ' + us(r.paidOn) : '') + '</h4><p>Reopen it if it was marked by mistake.</p></div>';
         const actions = (out && !open ? '<button type="button" class="tp-btn" data-act="reopen">Reopen</button>' : '') +
-            (r.b === 'aar' && CFG.canDelete ? '<button type="button" class="tp-btn danger" data-act="delete">Delete</button>' : '') +
+            (canDel(r.b) ? '<button type="button" class="tp-btn danger" data-act="delete">Delete</button>' : '') +
             (r.projectUrl ? '<a class="tp-btn" href="' + esc(r.projectUrl) + '" target="_blank" rel="noopener">Open project</a>' : '');
         $('drawer').innerHTML =
             '<div class="d-head"><div class="d-top"><span class="eyebrow"><span class="dot ' + info.kind + '"></span>' + info.title + '</span><button type="button" class="icon-btn" data-act="close" aria-label="Close details">×</button></div>' +
@@ -1200,9 +1215,9 @@
             if (!date) { toast('Choose the day of the batch.'); return; }
             payRun([...S.sel].filter(id => { const r = byId(id); return r && B[r.b].kind === 'out' && r.status === 'Open'; }), date, t); return;
         }
-        if (t.id === 'bulk-delete') { deleteReceived(receivedPicked().map(r => r.id), t); return;
+        if (t.id === 'bulk-delete') { deleteRows(deletablePicked().map(r => r.id), t); return;
         }
-        if (t.id === 'bulk-unrun') { payRun([...S.sel].filter(id => (byId(id) || {}).payRun), null, t); return; }
+        if (t.id === 'bulk-unrun') { payRun([...S.sel].filter(id => { const r = byId(id); return r && r.payRun && r.status === 'Open'; }), null, t); return; }
         const act = t.dataset.act;
         if (act === 'close') closeDrawer();
         else if (act === 'run') {
@@ -1214,7 +1229,7 @@
             payRun([S.drawer], date, t, part);
         }
         else if (act === 'unrun') payRun([S.drawer], null, t);
-        else if (act === 'delete') deleteReceived([S.drawer], t);
+        else if (act === 'delete') deleteRows([S.drawer], t);
         else if (act === 'unpay') {
             const r = byId(S.drawer), p = r && (r.payments || []).find(x => String(x.id) === t.dataset.pid);
             if (!p) return;

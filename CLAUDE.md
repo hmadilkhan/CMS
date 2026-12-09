@@ -423,7 +423,10 @@ payment's day, and Actual AR lists one item per payment (`p<id>`). Each payment
 on a **material invoice** also logs a Closed **Supplier** account transaction
 (`transaction_payment_id` = that payment; removed with it) that the portal hides
 (the invoice is already in the Material lane) and the project page shows
-read-only. **+ New**
+read-only. Actual AR
+(received payments) and **Other Payables** rows (open or paid) can be **deleted**
+from the portal with `Account Transactions Edit` on top of the section
+permission (soft delete, logged; Other Payables since 2026-12-10). **+ New**
 (header and each lane) adds a row to any section from a drawer form
 (`TransactionPortalService::create`; needs the section's permission plus
 `Account Transactions Edit`, or `Invoice Details` for Material). A row in any
