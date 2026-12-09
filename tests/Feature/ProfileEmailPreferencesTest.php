@@ -20,11 +20,11 @@ class ProfileEmailPreferencesTest extends TestCase
         ]);
     }
 
-    public function test_the_ten_user_emails_are_offered_and_the_fixed_address_ones_are_not(): void
+    public function test_the_eleven_user_emails_are_offered_and_the_fixed_address_ones_are_not(): void
     {
         $keys = NotificationTemplateService::userSwitchableKeys();
 
-        $this->assertCount(10, $keys);
+        $this->assertCount(11, $keys);
         $this->assertNotContains('acceptance_review_status', $keys);
         $this->assertNotContains('finance_milestone_triggered', $keys);
     }
@@ -39,7 +39,7 @@ class ProfileEmailPreferencesTest extends TestCase
             $page->assertSee('name="email_templates['.$key.']"', false);
         }
 
-        $this->assertSame(10, preg_match_all('/name="email_templates\[[a-z_]+\]"\s+value="1"\s+checked\s*>/', $page->getContent()));
+        $this->assertSame(11, preg_match_all('/name="email_templates\[[a-z0-9_]+\]"\s+value="1"\s+checked\s*>/', $page->getContent()));
     }
 
     public function test_switching_emails_off_is_saved_per_user(): void
@@ -58,7 +58,7 @@ class ProfileEmailPreferencesTest extends TestCase
         $this->assertTrue($user->wantsEmail('service_ticket_created'));
         $this->assertFalse($user->wantsEmail('note_mentioned'));
         $this->assertFalse($user->wantsEmail('site_survey_scheduled'));
-        $this->assertCount(8, $user->email_opt_outs);
+        $this->assertCount(9, $user->email_opt_outs);
 
         $this->assertTrue($other->fresh()->wantsEmail('note_mentioned'));
     }

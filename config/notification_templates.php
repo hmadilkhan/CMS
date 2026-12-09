@@ -100,6 +100,21 @@ return [
             .'<p><a href="{project_url}">View Project</a></p>',
     ],
 
+    'm1_submittal_ready' => [
+        'per_user' => true,
+        'name' => 'Project Ready for M1 Submittal',
+        'group' => 'Projects',
+        'description' => 'Sent to every Funding Manager when a project\'s Inspection Approval Date is first entered. A revised date does not send it again.',
+        'records' => ['project', 'customer'],
+        'placeholders' => [
+            'recipient_name' => 'Name of the Funding Manager receiving the email',
+            'finance_option' => 'The deal\'s finance option, e.g. Cash or Prepaid PPA',
+        ],
+        'subject' => 'Project Ready for M1 Submittal - {project_name}',
+        'body' => '<p>{project_name} is ready for M1 submittal - {finance_option}</p>'
+            .'<p><a href="{project_url}">View Project</a></p>',
+    ],
+
     'note_mentioned' => [
         'per_user' => true,
         'name' => 'Mentioned in a Project Note',

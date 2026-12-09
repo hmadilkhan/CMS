@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendM1SubmittalReadyEmailJob;
 use App\Jobs\SendNtpSubmittalReadyEmailJob;
 use App\Jobs\SendProjectDateUpdatedEmailJob;
 use App\Models\Project;
@@ -12,7 +13,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Emails the project's sales person whenever one of the milestone dates below
  * is entered or changed, and every Funding Manager when the Permit Approval
- * Date is first entered (the project is ready for NTP submittal). The date
+ * Date (ready for NTP submittal) or the Inspection Approval Date (ready for M1
+ * submittal) is first entered. The date
  * columns are written through query-builder mass updates (which skip model
  * events), so every write site calls this service explicitly with the values
  * it had before the update.
@@ -131,18 +133,30 @@ class ProjectDateChangeNotifier
     }
 
     /**
-     * The permit is approved, so NTP can be submitted: every Funding Manager is
-     * told. Only a FIRST entry sends it - a revised or removed date does not.
+     * Dates whose FIRST entry tells every Funding Manager a submittal is
+     * ready, with the job that sends it: the permit approved -> NTP, the
+     * inspection approved -> M1.
+     */
+    public const FUNDING_MANAGER_EMAILS = [
+        'permitting_approval_date' => SendNtpSubmittalReadyEmailJob::class,
+        'inspection_approval_date' => SendM1SubmittalReadyEmailJob::class,
+    ];
+
+    /**
+     * Every Funding Manager is told when a project is ready for NTP or M1
+     * submittal. Only a FIRST entry sends it - a revised or removed date does
+     * not.
      *
      * @param  array<int, array{field: string, event: string}>  $changes
      */
     protected function notifyFundingManagers(Project $project, array $changes): void
     {
-        $permitApproved = collect($changes)->contains(
-            fn (array $change) => $change['field'] === 'permitting_approval_date' && $change['event'] === 'set'
-        );
+        $jobs = collect($changes)
+            ->filter(fn (array $change) => $change['event'] === 'set'
+                && isset(self::FUNDING_MANAGER_EMAILS[$change['field']]))
+            ->mapWithKeys(fn (array $change) => [$change['field'] => self::FUNDING_MANAGER_EMAILS[$change['field']]]);
 
-        if (! $permitApproved) {
+        if ($jobs->isEmpty()) {
             return;
         }
 
@@ -152,22 +166,26 @@ class ProjectDateChangeNotifier
             ->get();
 
         if ($fundingManagers->isEmpty()) {
-            Log::warning('Permit approved but there is no Funding Manager to email.', [
+            Log::warning('Submittal-ready date entered but there is no Funding Manager to email.', [
                 'project_id' => $project->id,
+                'fields' => $jobs->keys()->all(),
             ]);
 
             return;
         }
 
-        foreach ($fundingManagers as $fundingManager) {
-            try {
-                SendNtpSubmittalReadyEmailJob::dispatch($fundingManager, $project)->afterCommit();
-            } catch (\Throwable $exception) {
-                Log::error('NTP submittal email failed to queue.', [
-                    'project_id' => $project->id,
-                    'user_id' => $fundingManager->id,
-                    'message' => $exception->getMessage(),
-                ]);
+        foreach ($jobs as $field => $job) {
+            foreach ($fundingManagers as $fundingManager) {
+                try {
+                    $job::dispatch($fundingManager, $project)->afterCommit();
+                } catch (\Throwable $exception) {
+                    Log::error('Submittal-ready email failed to queue.', [
+                        'project_id' => $project->id,
+                        'user_id' => $fundingManager->id,
+                        'field' => $field,
+                        'message' => $exception->getMessage(),
+                    ]);
+                }
             }
         }
     }
