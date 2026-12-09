@@ -57,7 +57,8 @@ class Project extends Model
      * The Monitoring Link (Installation field) as a URL safe to put in an href,
      * or null when there is none. Typed values often lack a scheme
      * ("mysolarweb.com/site/123"), so https:// is added; anything with a scheme
-     * other than http(s) - javascript:, data: - is refused.
+     * other than http(s) - javascript:, data: - is refused, and so is anything
+     * that is not a link at all ("N/A", a bare site id).
      */
     public function getMonitoringUrlAttribute(): ?string
     {
@@ -74,7 +75,12 @@ class Project extends Model
         $scheme = strtolower((string) parse_url($link, PHP_URL_SCHEME));
         $host = parse_url($link, PHP_URL_HOST);
 
-        return in_array($scheme, ['http', 'https'], true) && filled($host) ? $link : null;
+        // A host must look like a domain: the field also holds "N/A" and bare
+        // site ids ("6381427"), which would otherwise open https://N/A.
+        $isDomain = is_string($host)
+            && preg_match('/^(?=.*[a-z])[a-z0-9-]+(\.[a-z0-9-]+)+$/i', $host);
+
+        return in_array($scheme, ['http', 'https'], true) && $isDomain ? $link : null;
     }
 
     /** What sets the project apart under its name: "Oak Street · #1402", or "#1402". */

@@ -129,5 +129,12 @@ class ProjectMonitoringSiteButtonTest extends TestCase
         $this->assertSame('http://monitor.example/x', $url(' http://monitor.example/x '));
         $this->assertNull($url('javascript:alert(1)'));
         $this->assertNull($url('data:text/html,hi'));
+        // Values found in the field on production that are not links.
+        $this->assertNull($url('N/A'));
+        $this->assertNull($url('6381427'));
+        $this->assertSame(
+            'https://powerhub.energy.tesla.com/site/b113c424',
+            $url('https://powerhub.energy.tesla.com/site/b113c424')
+        );
     }
 }
