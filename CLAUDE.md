@@ -822,6 +822,26 @@ the assistant reads it - and is the fallback (price shown as "-").
   names-only rows from today's adders - the ledger shows today's prices, which
   differ from the review's wherever adders changed after it.
 
+## Solar Quote - public roof sizing + estimate tool
+
+A no-login page (own subdomain via `SOLAR_QUOTE_DOMAIN`, else `/solar-quote`):
+address → roof (Google Solar API, or an outline the visitor draws) → bill and
+day/night use → coverage → battery tier → review (price, savings, monthly
+payments) → submit. Leads land in the CRM's **Solar Quotes** page (`Solar
+Quotes` permission). **Read `docs/solar-quote.md` before changing it.**
+
+- Brain: `SolarQuoteService`. Prices come from the catalogue's SELLING prices
+  only (`module_types.amount`, `inverter_type_rates.base_cost`, battery
+  `adders`, finance `loan_terms`/`loan_aprs`); never read the `internal_*`
+  columns or `labor_costs` there - the page is public. Battery kWh and utility
+  $/kWh are not in the catalogue, so they live in `config/solar_quote.php`.
+- The browser never prices: it sends choices, `POST estimate` returns every
+  figure, and `POST save` recomputes before storing.
+- Markup is a placeholder (`SOLAR_QUOTE_MARKUP_PERCENT`, default 0 = redline).
+- Assets are in `public/assets/solar-quote/` - a `public/solar-quote/` folder
+  would shadow the route.
+- Covered by `SolarQuoteTest`.
+
 ## General development notes
 
 - Email/IMAP: `EmailFetchService`, `app/Console/Commands/FetchEmails.php` / `FetchAllEmails.php`, jobs in `app/Jobs`.

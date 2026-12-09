@@ -52,6 +52,12 @@
                     <i class="icofont-wallet fs-5"></i> <span>Transaction Portal</span> <span class=" ms-auto text-end fs-5"></span></a>
             </li>
             @endcan
+            @can('Solar Quotes')
+            <li class="collapsed">
+                <a class="m-link {{ str_starts_with(Route::currentRouteName() ?? '', 'solar-quotes.') ? 'active' : '' }}" href="{{ route('solar-quotes.index') }}">
+                    <i class="icofont-sun-alt fs-5"></i> <span>Solar Quotes</span> <span class=" ms-auto text-end fs-5"></span></a>
+            </li>
+            @endcan
             @can('User Management')
             <li class="collapsed">
                 <a class="m-link {{ (Route::currentRouteName() == 'get.register' or Route::currentRouteName() == 'role' or Route::currentRouteName() == 'permission' or Route::currentRouteName() == 'role.permission' or Route::currentRouteName() == 'user.permission') ? 'show' : '' }}" data-bs-toggle="collapse" data-bs-target="#user-Components" href="#">

@@ -132,6 +132,14 @@ Route::middleware('auth')->group(function () {
         Route::post('zones/assign', [ZoneController::class, 'assign'])->name('zones.assign');
     });
 
+    /* SOLAR QUOTES - what visitors sized and submitted on the public Solar Quote
+       tool (routes/solar-quote.php, docs/solar-quote.md). */
+    Route::middleware('can:Solar Quotes')->group(function () {
+        Route::get('solar-quotes', [App\Http\Controllers\SolarQuoteLeadController::class, 'index'])->name('solar-quotes.index');
+        Route::get('solar-quotes/{solarQuote}', [App\Http\Controllers\SolarQuoteLeadController::class, 'show'])->name('solar-quotes.show');
+        Route::put('solar-quotes/{solarQuote}', [App\Http\Controllers\SolarQuoteLeadController::class, 'update'])->name('solar-quotes.update');
+    });
+
     /* TRANSACTION PORTAL - money in and out, week by week. Each section has its
        own permission on top of this one; the controller checks it per row. */
     Route::middleware('can:View Transaction Portal')->group(function () {

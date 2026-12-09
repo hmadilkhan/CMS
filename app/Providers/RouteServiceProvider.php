@@ -33,7 +33,28 @@ class RouteServiceProvider extends ServiceProvider
                 ->by($request->user()?->id ?: $request->ip());
         });
 
+        // The public Solar Quote tool (docs/solar-quote.md). The Solar API is
+        // billed per call, so building lookups get a daily cap per visitor.
+        RateLimiter::for('solar_quote', function (Request $request) {
+            return Limit::perMinute((int) config('solar_quote.limits.per_minute', 60))->by($request->ip());
+        });
+
+        RateLimiter::for('solar_quote_insights', function (Request $request) {
+            return [
+                Limit::perMinute(10)->by('m'.$request->ip()),
+                Limit::perDay((int) config('solar_quote.limits.insights_per_day', 40))->by('d'.$request->ip()),
+            ];
+        });
+
+        RateLimiter::for('solar_quote_save', function (Request $request) {
+            return Limit::perHour((int) config('solar_quote.limits.saves_per_hour', 20))->by($request->ip());
+        });
+
         $this->routes(function () {
+            // Before web.php: on its own subdomain the tool owns "/".
+            Route::middleware('web')
+                ->group(base_path('routes/solar-quote.php'));
+
             Route::middleware('api')
                 ->prefix('api')
                 ->group(base_path('routes/api.php'));
