@@ -2890,6 +2890,11 @@
                 'value' => optional(optional($project->customer->finances)->finance)->name ?? '-',
             ],
             [
+                'icon' => 'icofont-id-card',
+                'label' => 'Loan ID',
+                'value' => trim((string) $project->customer->loan_id) ?: '-',
+            ],
+            [
                 'icon' => 'icofont-law-document',
                 'label' => 'AHJ Website',
                 'value' => $project->ahj_website_url ?: '-',
