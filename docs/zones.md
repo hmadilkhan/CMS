@@ -242,7 +242,9 @@ scrollbar rather than leaving it as an overlay one, so a column with more cards
 below actually looks scrollable.
 
 **Boxes.** Pre NTP and Archived are not columns. Each has a button at the right
-of the filter row (count badge = every project in it), and `box=<slug>` swaps
+of the filter row (count badge = the projects in it that pass the board's search, department
+and finance filters - with none set, every project in it; since 2026-12-09, so
+a search shows "1" on the box a match sits in), and `box=<slug>` swaps
 the columns for that zone's single column, with a Back to Zones button in its
 place and the other box still one click away. `archived=1` is the older
 spelling of `box=archived` and still works; a slug that is not a box shows the

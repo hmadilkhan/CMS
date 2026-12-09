@@ -33,7 +33,7 @@ class ZoneBoardAddressSearchTest extends TestCase
         return $user;
     }
 
-    private function projectAt(string $name, array $address): Project
+    private function projectAt(string $name, array $address, string $zone = 'ntp'): Project
     {
         Department::firstOrCreate(['id' => 4], ['name' => 'Permitting']);
         SubDepartment::firstOrCreate(['id' => 1], ['department_id' => 4, 'name' => 'Permit Submitted']);
@@ -48,7 +48,7 @@ class ZoneBoardAddressSearchTest extends TestCase
             'code' => (string) random_int(10000, 99999),
         ]);
 
-        app(ZoneService::class)->move($project, Zone::where('slug', 'ntp')->value('id'));
+        app(ZoneService::class)->move($project, Zone::where('slug', $zone)->value('id'));
 
         return $project;
     }
@@ -72,5 +72,47 @@ class ZoneBoardAddressSearchTest extends TestCase
             ->assertOk()
             ->assertSee('Bravo Project')
             ->assertDontSee('Alpha Project');
+    }
+
+    /**
+     * Pre NTP and Archived are boxes, not columns, so a match in one was
+     * invisible: its badge kept showing the box's total. Under a search the
+     * badge counts the matches, and the opened box lists them.
+     */
+    public function test_the_search_counts_matches_in_the_pre_ntp_and_archived_boxes(): void
+    {
+        $this->actingAs($this->fundingManager());
+
+        $this->projectAt('Alpha', [], 'pre_ntp');
+        $this->projectAt('Bravo', [], 'pre_ntp');
+        $this->projectAt('Charlie', [], 'archived');
+        $this->projectAt('Delta', [], 'archived');
+        $this->projectAt('Echo', [], 'archived');
+
+        $badge = fn (int $count) => '<span class="zone-archive-count">'.$count.'</span>';
+
+        // No search: each badge is the box's total.
+        $this->get(route('zones.board'))
+            ->assertOk()
+            ->assertSee($badge(2), false)
+            ->assertSee($badge(3), false);
+
+        // A match in Pre NTP only: its badge reads 1, Archived has none.
+        $this->get(route('zones.board', ['search' => 'Alpha']))
+            ->assertOk()
+            ->assertSee($badge(1), false)
+            ->assertDontSee($badge(2), false)
+            ->assertDontSee($badge(3), false)
+            ->assertDontSee('zone-archive-count">0', false);
+
+        // A match in Archived only.
+        $response = $this->get(route('zones.board', ['search' => 'Charlie']))->assertOk();
+        $this->assertSame(1, substr_count($response->getContent(), $badge(1)));
+
+        // Opening the box with the search still on lists just the match.
+        $this->get(route('zones.board', ['search' => 'Alpha', 'box' => 'pre_ntp']))
+            ->assertOk()
+            ->assertSee('Alpha Project')
+            ->assertDontSee('Bravo Project');
     }
 }

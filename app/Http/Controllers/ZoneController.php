@@ -61,7 +61,7 @@ class ZoneController extends Controller
             'financeFilter' => (string) $request->input('finance', 'all'),
             'search' => (string) $request->input('search', ''),
             'boxes' => $boxes,
-            'boxCounts' => $this->boxCounts($boxes),
+            'boxCounts' => $this->boxCounts($boxes, $request),
             'openBox' => $openBox,
             'movableZones' => $this->zones->movableZones(),
         ]);
@@ -350,27 +350,47 @@ class ZoneController extends Controller
      */
     private function projectsFor(array $zoneIds, Request $request)
     {
-        $search = trim((string) $request->input('search', ''));
-        $department = $request->input('department', 'all');
-        $finance = (string) $request->input('finance', 'all');
-
-        return Project::with([
-            'customer:id,first_name,last_name,sales_partner_id,sold_date',
-            'customer.salespartner:id,name,image',
-            'customer.finances:id,customer_id,finance_option_id',
-            'customer.finances.finance:id,name',
-            'department:id,name',
-            'zone:id,name,slug',
-            'assignedPerson.employee:id,name',
-            'notes',
-            'zoneAssignment.employee:id,name',
-            'projectAcceptance',
-        ])
+        return $this->filteredProjects($zoneIds, $request)
+            ->with([
+                'customer:id,first_name,last_name,sales_partner_id,sold_date',
+                'customer.salespartner:id,name,image',
+                'customer.finances:id,customer_id,finance_option_id',
+                'customer.finances.finance:id,name',
+                'department:id,name',
+                'zone:id,name,slug',
+                'assignedPerson.employee:id,name',
+                'notes',
+                'zoneAssignment.employee:id,name',
+                'projectAcceptance',
+            ])
             ->withCount(['emails as viewed_emails_count' => function ($query) {
                 $query->where('is_view', 1);
             }])
             ->leftJoin('customers', 'customers.id', '=', 'projects.customer_id')
             ->select('projects.*')
+            // Oldest sold date first. A project with no sold date has no place
+            // in that queue, so it goes to the end of the lane instead of the
+            // front - both MySQL and SQLite sort NULL first on a plain ASC.
+            ->orderByRaw('customers.sold_date is null')
+            ->orderBy('customers.sold_date')
+            ->orderBy('projects.id')
+            ->get()
+            ->groupBy('zone_id');
+    }
+
+    /**
+     * The projects in these zones that pass the board's filters - search,
+     * department, finance option. The lanes and the box badges both read it, so
+     * a badge always counts what its box shows when opened: searching "Shu"
+     * badges Pre NTP with 1 when that is where the project sits.
+     */
+    private function filteredProjects(array $zoneIds, Request $request)
+    {
+        $search = trim((string) $request->input('search', ''));
+        $department = $request->input('department', 'all');
+        $finance = (string) $request->input('finance', 'all');
+
+        return Project::query()
             ->whereIn('projects.zone_id', $zoneIds)
             ->when($department !== 'all' && $department !== null && $department !== '', function ($query) use ($department) {
                 $query->where('projects.department_id', $department);
@@ -404,15 +424,7 @@ class ZoneController extends Controller
                                 ->orWhereRaw("concat_ws(' ', street, city, state, zipcode) like ?", [$like]);
                         });
                 });
-            })
-            // Oldest sold date first. A project with no sold date has no place
-            // in that queue, so it goes to the end of the lane instead of the
-            // front - both MySQL and SQLite sort NULL first on a plain ASC.
-            ->orderByRaw('customers.sold_date is null')
-            ->orderBy('customers.sold_date')
-            ->orderBy('projects.id')
-            ->get()
-            ->groupBy('zone_id');
+            });
     }
 
     /**
@@ -436,12 +448,16 @@ class ZoneController extends Controller
             ->get(['id', 'name']);
     }
 
-    /** How many projects each box holds, keyed by zone id - the badge on its button. */
-    private function boxCounts($boxes): array
+    /**
+     * How many projects each box holds, keyed by zone id - the badge on its
+     * button. Under the board's filters, so a search finds a project sitting in
+     * a box too: the badge shows how many match instead of the box's total.
+     */
+    private function boxCounts($boxes, Request $request): array
     {
-        return Project::whereIn('zone_id', $boxes->pluck('id'))
-            ->selectRaw('zone_id, count(*) as total')
-            ->groupBy('zone_id')
+        return $this->filteredProjects($boxes->pluck('id')->all(), $request)
+            ->selectRaw('projects.zone_id, count(*) as total')
+            ->groupBy('projects.zone_id')
             ->pluck('total', 'zone_id')
             ->map(fn ($total) => (int) $total)
             ->all();
