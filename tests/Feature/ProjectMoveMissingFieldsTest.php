@@ -190,7 +190,12 @@ class ProjectMoveMissingFieldsTest extends TestCase
      */
     private function fixtureInInstallation(array $projectAttributes = []): array
     {
-        $fixture = $this->fixture($projectAttributes);
+        // Filled in by default: the Monitoring Link is required to leave
+        // Installation (migration 2026_12_09_000005), and the tests built on
+        // this fixture are about other requirements.
+        $fixture = $this->fixture(array_merge([
+            'monitoring_link' => 'https://monitoring.example.com/site/9200',
+        ], $projectAttributes));
 
         $inspection = Department::create(['id' => 6, 'name' => 'Inspection']);
         $inspectionLane = SubDepartment::create([
@@ -239,6 +244,55 @@ class ProjectMoveMissingFieldsTest extends TestCase
         $this->moveToInspection($fixture)
             ->assertStatus(422)
             ->assertJson(['missing_field_labels' => ['HOA Approval Date']]);
+    }
+
+    public function test_installation_cannot_be_left_without_the_monitoring_link(): void
+    {
+        // No requireFields() here: the row comes from the migration itself.
+        $this->assertTrue(
+            DB::table('project_department_fields')
+                ->where('department_id', 5)
+                ->where('field_name', 'monitoring_link')
+                ->exists()
+        );
+
+        $fixture = $this->fixtureInInstallation(['monitoring_link' => null]);
+        // The invoice gate comes after this check; with Material on file only
+        // the missing field can stop the move.
+        $this->addInvoice($fixture['project'], 'material');
+        $this->staff($fixture['inspection'], 'INSPECT');
+
+        $response = $this->moveToInspection($fixture)
+            ->assertStatus(422)
+            ->assertJson([
+                'requires' => 'department_fields',
+                'department_name' => 'Installation',
+                'missing_field_labels' => ['Monitoring Link'],
+            ]);
+
+        $this->assertStringContainsString('Monitoring Link', $response->json('error'));
+        $this->assertSame($fixture['installation']->id, (int) $fixture['project']->refresh()->department_id);
+
+        $fixture['project']->update(['monitoring_link' => 'https://monitoring.example.com/site/9200']);
+
+        $this->moveToInspection($fixture)->assertOk()->assertJson(['status' => 200]);
+        $this->assertSame($fixture['inspection']->id, (int) $fixture['project']->refresh()->department_id);
+    }
+
+    public function test_moving_back_from_installation_does_not_need_the_monitoring_link(): void
+    {
+        $fixture = $this->fixtureInInstallation(['monitoring_link' => null]);
+
+        // Permitting already has a task row for this project, so this is a
+        // backward move and the required-field check does not run.
+        $this->actingAs($this->superAdmin())->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'taskId' => $fixture['task']->id,
+            'departmentId' => $fixture['permitting']->id,
+            'subDepartmentId' => 1,
+        ])->assertOk();
+
+        $this->assertSame($fixture['permitting']->id, (int) $fixture['project']->refresh()->department_id);
     }
 
     private function addInvoice(Project $project, string $type): ProjectInvoiceDetail

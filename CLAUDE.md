@@ -366,6 +366,11 @@ the follow-up service. Only those exact from → to pairs are gated. The old
 `projectMove()` is unrouted. Covered by `ProjectMoveMissingFieldsTest`.
 (Until 2026-11-09 Inspection needed both invoices.)
 
+The department-field check that runs before it reads the required fields from
+`project_department_fields` (rows, not code). The **Monitoring Link** is one of
+Installation's since 2026-12-09 (migration `2026_12_09_000005`, no backfill), so
+Installation → Inspection names it when empty. A backward move skips the check.
+
 Because Labor can now arrive after the Inspection Approval Date, uploading a
 Labor invoice on a project that already has that date raises its Labor Payable
 right away (`InvoiceDetails::save` → `SubContractorPayableService`, which never
