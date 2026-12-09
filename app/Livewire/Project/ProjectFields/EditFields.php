@@ -101,6 +101,7 @@ class EditFields extends Component
     // EIGHT DEPARTMENT
     public $coc_packet_mailed_out_date;
 
+    // ACTIVATION DEPARTMENT (id 10)
     public $system_activation_date;
 
     public $message;
@@ -429,6 +430,12 @@ class EditFields extends Component
         if ($this->departmentId == 8) {
             $updateItems = array_merge($updateItems, [
                 'coc_packet_mailed_out_date' => $this->coc_packet_mailed_out_date,
+            ]);
+        }
+
+        // Activation, the department after PTO (id 10).
+        if ($this->departmentId == 10) {
+            $updateItems = array_merge($updateItems, [
                 // An emptied date input posts "", which a DATE column refuses.
                 'system_activation_date' => $this->system_activation_date ?: null,
             ]);

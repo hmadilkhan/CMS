@@ -169,6 +169,9 @@
             <label for="coc_packet_mailed_out_date" class="form-label">COC Packet</label>
             <input disabled class="form-control" type="text" value="{{ $project->coc_packet_mailed_out_date }}">
         </div>
+    @endif
+    {{-- Activation: the department after PTO (id 10). --}}
+    @if ($departmentId == 10)
         <div class="col-sm-6 mb-3 ">
             <label for="system_activation_date" class="form-label">System Activation Date</label>
             <input disabled class="form-control" type="date" value="{{ $project->system_activation_date }}">

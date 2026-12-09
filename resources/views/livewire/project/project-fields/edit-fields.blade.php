@@ -375,6 +375,9 @@
                         </div>
                     @enderror
                 </div>
+            @endif
+            {{-- Activation: the department after PTO (id 10; 8 was Certificate of Completion, now deleted). --}}
+            @if ($departmentId == 10)
                 <div class="col-sm-4 mb-3 ">
                     <label for="system_activation_date" class="form-label">System Activation Date</label>
                     <input class="form-control" type="date" id="system_activation_date"

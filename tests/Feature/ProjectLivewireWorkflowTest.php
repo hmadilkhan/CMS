@@ -249,7 +249,7 @@ class ProjectLivewireWorkflowTest extends TestCase
     public function test_activation_department_saves_and_clears_the_system_activation_date(): void
     {
         $admin = $this->superAdmin();
-        $fixture = $this->projectFixture(departmentId: 8);
+        $fixture = $this->projectFixture(departmentId: 10);
 
         Livewire::actingAs($admin)
             ->test(EditFields::class, ['project' => $fixture['project']])
