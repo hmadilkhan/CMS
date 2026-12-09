@@ -958,6 +958,37 @@
             color: #3B1A08;
         }
 
+        /* Opens the Monitoring Link entered in Installation; hidden until there is one. */
+        .project-monitoring-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            vertical-align: middle;
+            margin-left: 0.6rem;
+            padding: 0.3rem 1rem;
+            border: 1.5px solid #C2601F;
+            border-radius: 6px;
+            background: #ffffff;
+            color: #C2601F;
+            font-size: 1rem;
+            font-weight: 700;
+            line-height: 1.4;
+            text-transform: none;
+            letter-spacing: 0;
+            text-decoration: none;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .project-monitoring-btn:hover,
+        .project-monitoring-btn:focus {
+            background: #C2601F;
+            color: #ffffff;
+        }
+
+        .project-monitoring-btn[hidden] {
+            display: none;
+        }
+
         .project-same-name {
             display: flex;
             flex-wrap: wrap;
@@ -2547,6 +2578,12 @@
                                         <span class="project-site-chip">{{ $project->site_label }}</span>
                                     @endif
                                     <span class="project-site-chip is-code">#{{ $project->code }}</span>
+                                    <a id="projectMonitoringSite" class="project-monitoring-btn"
+                                        href="{{ $project->monitoring_url ?? '#' }}" target="_blank"
+                                        rel="noopener noreferrer"
+                                        @if (!$project->monitoring_url) hidden @endif>
+                                        <i class="icofont-dashboard-web"></i> Monitoring Site
+                                    </a>
                                 </h3>
                                 @if ($customerAddress)
                                     <p class="project-customer-address">{{ $customerAddress }}</p>
@@ -4397,6 +4434,16 @@
 @endsection
 @section('scripts')
 <script>
+    // "Monitoring Site" button in the header follows the Installation field as soon as it is saved.
+    // (Livewire 3 dispatches component events as browser events, so no livewire:init timing to depend on.)
+    window.addEventListener('monitoring-link-updated', function(event) {
+        const button = document.getElementById('projectMonitoringSite');
+        const url = event.detail && event.detail.url ? event.detail.url : null;
+        if (!button) return;
+        button.href = url || '#';
+        button.hidden = !url;
+    });
+
     // Toggle follow-up date field visibility
     $('#followUpCheckbox').change(function() {
         if ($(this).is(':checked')) {

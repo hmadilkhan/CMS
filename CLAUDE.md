@@ -370,6 +370,11 @@ The department-field check that runs before it reads the required fields from
 `project_department_fields` (rows, not code). The **Monitoring Link** is one of
 Installation's since 2026-12-09 (migration `2026_12_09_000005`, no backfill), so
 Installation → Inspection names it when empty. A backward move skips the check.
+Once filled, the project header shows a **Monitoring Site** button beside the
+`#code` that opens it in a new tab (`Project::monitoring_url` adds `https://` when
+the scheme is missing and refuses non-http(s) links; `EditFields` dispatches
+`monitoring-link-updated` so it appears on save without a reload). Covered by
+`ProjectMonitoringSiteButtonTest`.
 
 Because Labor can now arrive after the Inspection Approval Date, uploading a
 Labor invoice on a project that already has that date raises its Labor Payable

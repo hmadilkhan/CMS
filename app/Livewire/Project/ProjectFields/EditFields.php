@@ -481,6 +481,9 @@ class EditFields extends Component
 
             $this->message = 'Data updated successfully!';
             $this->messageType = 'success';
+
+            // The header's "Monitoring Site" button follows the saved link.
+            $this->dispatch('monitoring-link-updated', url: $this->project->monitoring_url);
         } catch (\Exception $e) {
             report($e);
             $this->message = 'Failed to update data!';

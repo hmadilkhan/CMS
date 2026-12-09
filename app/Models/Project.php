@@ -53,6 +53,30 @@ class Project extends Model
             : $name;
     }
 
+    /**
+     * The Monitoring Link (Installation field) as a URL safe to put in an href,
+     * or null when there is none. Typed values often lack a scheme
+     * ("mysolarweb.com/site/123"), so https:// is added; anything with a scheme
+     * other than http(s) - javascript:, data: - is refused.
+     */
+    public function getMonitoringUrlAttribute(): ?string
+    {
+        $link = trim((string) $this->monitoring_link);
+
+        if ($link === '') {
+            return null;
+        }
+
+        if (! preg_match('#^[a-z][a-z0-9+.\-]*:#i', $link)) {
+            $link = 'https://'.ltrim($link, '/');
+        }
+
+        $scheme = strtolower((string) parse_url($link, PHP_URL_SCHEME));
+        $host = parse_url($link, PHP_URL_HOST);
+
+        return in_array($scheme, ['http', 'https'], true) && filled($host) ? $link : null;
+    }
+
     /** What sets the project apart under its name: "Oak Street · #1402", or "#1402". */
     public function getSiteLineAttribute(): string
     {
