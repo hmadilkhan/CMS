@@ -4517,6 +4517,27 @@
             return;
         }
 
+        /* A refusal that says why and where to fix it (e.g. Activation ->
+           Archived without a Monitoring Link): the reason, then the steps. */
+        const steps = (payload && payload.steps) || [];
+
+        if (payload && payload.reason && steps.length) {
+            const stepItems = steps.map(function(step) {
+                return '<li>' + escapeMoveHtml(step) + '</li>';
+            }).join('');
+
+            Swal.fire({
+                icon: 'error',
+                title: escapeMoveHtml(payload.title || 'The project could not be moved'),
+                html: '<p class="mb-2"><strong>Reason:</strong> ' + escapeMoveHtml(payload.reason) + '</p>' +
+                    '<p class="mb-1"><strong>Where to enter it:</strong></p>' +
+                    '<ol style="text-align:left; display:inline-block; margin:0; padding-left:20px;">' +
+                    stepItems + '</ol>'
+            });
+
+            return;
+        }
+
         Swal.fire(
             'Failed!',
             (payload && payload.error) || 'The project could not be moved.',

@@ -176,5 +176,12 @@
             <label for="system_activation_date" class="form-label">System Activation Date</label>
             <input disabled class="form-control" type="date" value="{{ $project->system_activation_date }}">
         </div>
+        {{-- As on the edit form: only while the link is still empty. --}}
+        @if (trim((string) $project->monitoring_link) === '')
+            <div class="col-sm-6 mb-3">
+                <label for="monitoring_link" class="form-label">Monitoring Link</label>
+                <input disabled class="form-control" type="text" value="">
+            </div>
+        @endif
     @endif
 </div>

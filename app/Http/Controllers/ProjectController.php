@@ -670,6 +670,13 @@ class ProjectController extends Controller
         'system_activation_date' => 'System Activation Date',
     ];
 
+    /**
+     * The one move that needs the Monitoring Link (departments matched by
+     * name, like Project::INVOICE_GATES). Until 2026-12-10 it was needed to
+     * leave Installation instead.
+     */
+    private const MONITORING_LINK_GATE = ['from' => 'Activation', 'to' => 'Archived'];
+
     private function projectFieldLabel(string $field): string
     {
         return self::PROJECT_FIELD_LABELS[$field] ?? Str::headline($field);
@@ -846,10 +853,39 @@ class ProjectController extends Controller
             }
         }
 
+        $targetName = Department::whereKey($request->departmentId)->value('name');
+
+        // Activation -> Archived needs the Monitoring Link. Checked on its own
+        // rather than as an Activation row in project_department_fields: that
+        // check skips any department the project has been in before, so a
+        // project archived once, brought back and archived again would pass.
+        // The refusal says why and where to enter the link: once the project
+        // has left Installation, only the current (Activation) tab is editable,
+        // so the field is on Activation's form as well.
+        $currentDepartmentName = Department::whereKey($currentDepartmentId)->value('name');
+
+        if ($currentDepartmentName === self::MONITORING_LINK_GATE['from']
+            && $targetName === self::MONITORING_LINK_GATE['to']
+            && trim((string) $project->monitoring_link) === '') {
+            return response()->json([
+                'status' => 422,
+                'error' => 'This project cannot be moved to Archived because its Monitoring Link is empty. '
+                    .'Open the Activation tab of this project, enter the Monitoring Link under Department Fields and click Save, then move it again.',
+                'requires' => 'monitoring_link',
+                'title' => 'Monitoring Link required',
+                'reason' => 'A project can only be archived once its Monitoring Link is filled in, and this project does not have one yet.',
+                'steps' => [
+                    'Open the Activation tab on this project page.',
+                    'Under Department Fields, enter the Monitoring Link.',
+                    'Click Save.',
+                    'Move the project to Archived again.',
+                ],
+            ], 422);
+        }
+
         // Installation -> Inspection waits for the Material invoice, Inspection ->
         // PTO for the Labor one (Project::INVOICE_GATES). Checked before the Fire
         // Review chase can park the move, so that lane is never a way around it.
-        $targetName = Department::whereKey($request->departmentId)->value('name');
         $gate = Project::INVOICE_GATES[$targetName] ?? null;
 
         if ($gate && (int) $currentDepartmentId === (int) Department::where('name', $gate['from'])->value('id')) {

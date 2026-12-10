@@ -367,9 +367,23 @@ the follow-up service. Only those exact from → to pairs are gated. The old
 (Until 2026-11-09 Inspection needed both invoices.)
 
 The department-field check that runs before it reads the required fields from
-`project_department_fields` (rows, not code). The **Monitoring Link** is one of
-Installation's since 2026-12-09 (migration `2026_12_09_000005`, no backfill), so
-Installation → Inspection names it when empty. A backward move skips the check.
+`project_department_fields` (rows, not code). A backward move skips the check.
+
+**Monitoring Link — needed to archive, not to leave Installation.** It was
+Installation's required field for one day (`2026_12_09_000005`); since
+2026-12-10 (`2026_12_10_000001` removed the row) Installation → Inspection no
+longer needs it, and **Activation → Archived** does instead
+(`ProjectController::MONITORING_LINK_GATE`, checked in code, departments by name,
+blank/whitespace = empty). It is NOT an Activation row in
+`project_department_fields` on purpose: that check skips any department the
+project has a task in, so a project archived before would pass. The refusal
+carries `reason` + `steps` (where to enter it), which `showMoveFailure()` in
+`projects/show.blade.php` renders. Only the current department's fields are
+editable, so the same `monitoring_link` box is on Installation's form and on
+Activation's - but Activation shows it (edit and read-only) **only while the
+saved link is empty**, and `EditFields` writes it from Activation only then. A
+wrong link is fixed by moving the project back to Installation (client decision). Cancelling a project
+(`projectStatus()` → Archived) is deliberately not gated.
 Once filled, the project header shows a **Monitoring Site** button beside the
 `#code` that opens it in a new tab (`Project::monitoring_url` adds `https://` when
 the scheme is missing and refuses non-http(s) links; `EditFields` dispatches

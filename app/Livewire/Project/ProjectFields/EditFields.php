@@ -439,6 +439,14 @@ class EditFields extends Component
                 // An emptied date input posts "", which a DATE column refuses.
                 'system_activation_date' => $this->system_activation_date ?: null,
             ]);
+
+            // Activation shows the Monitoring Link box only while the saved link
+            // is empty (it is needed to move Activation -> Archived), so only
+            // then is it written from here. A link already on file is changed
+            // from Installation's form, never overwritten by this one.
+            if (trim((string) $project->monitoring_link) === '') {
+                $updateItems['monitoring_link'] = $this->monitoring_link;
+            }
         }
 
         // Read before the write: the update below is a query-builder mass

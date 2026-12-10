@@ -387,6 +387,19 @@
                         </div>
                     @enderror
                 </div>
+                {{-- The same projects.monitoring_link as Installation's box, needed to move
+                     Activation -> Archived. Shown only while the SAVED link is empty: a wrong
+                     link is corrected by moving the project back to Installation. --}}
+                @if (trim((string) $project->monitoring_link) === '')
+                    <div class="col-sm-4 mb-3">
+                        <label for="monitoring_link" class="form-label">Monitoring Link</label>
+                        <input class="form-control" type="text" id="monitoring_link" name="monitoring_link"
+                            wire:model="monitoring_link">
+                        @error('monitoring_link')
+                            <div id="monitoring_link_message" class="text-danger message mt-2">{{ $message }}</div>
+                        @enderror
+                    </div>
+                @endif
             @endif
             <div class="row ">
                 <div class="col-sm-12 mb-3 text-end">

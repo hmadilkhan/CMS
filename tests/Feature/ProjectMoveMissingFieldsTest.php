@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Project\ProjectFields\EditFields;
 use App\Models\Customer;
+use App\Models\CustomerFinance;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\FinanceOption;
 use App\Models\Project;
 use App\Models\ProjectInvoiceDetail;
 use App\Models\SalesPartner;
@@ -14,6 +17,7 @@ use App\Models\User;
 use App\Models\UserType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -190,12 +194,7 @@ class ProjectMoveMissingFieldsTest extends TestCase
      */
     private function fixtureInInstallation(array $projectAttributes = []): array
     {
-        // Filled in by default: the Monitoring Link is required to leave
-        // Installation (migration 2026_12_09_000005), and the tests built on
-        // this fixture are about other requirements.
-        $fixture = $this->fixture(array_merge([
-            'monitoring_link' => 'https://monitoring.example.com/site/9200',
-        ], $projectAttributes));
+        $fixture = $this->fixture($projectAttributes);
 
         $inspection = Department::create(['id' => 6, 'name' => 'Inspection']);
         $inspectionLane = SubDepartment::create([
@@ -246,10 +245,10 @@ class ProjectMoveMissingFieldsTest extends TestCase
             ->assertJson(['missing_field_labels' => ['HOA Approval Date']]);
     }
 
-    public function test_installation_cannot_be_left_without_the_monitoring_link(): void
+    public function test_installation_no_longer_needs_the_monitoring_link(): void
     {
-        // No requireFields() here: the row comes from the migration itself.
-        $this->assertTrue(
+        // Required for a day (2026_12_09_000005); 2026_12_10_000001 removed the row.
+        $this->assertFalse(
             DB::table('project_department_fields')
                 ->where('department_id', 5)
                 ->where('field_name', 'monitoring_link')
@@ -257,26 +256,155 @@ class ProjectMoveMissingFieldsTest extends TestCase
         );
 
         $fixture = $this->fixtureInInstallation(['monitoring_link' => null]);
-        // The invoice gate comes after this check; with Material on file only
-        // the missing field can stop the move.
         $this->addInvoice($fixture['project'], 'material');
         $this->staff($fixture['inspection'], 'INSPECT');
 
-        $response = $this->moveToInspection($fixture)
+        $this->moveToInspection($fixture)->assertOk()->assertJson(['status' => 200]);
+        $this->assertSame($fixture['inspection']->id, (int) $fixture['project']->refresh()->department_id);
+    }
+
+    /**
+     * The same project, sitting in Activation with Archived to go to.
+     *
+     * @return array{project: Project, activation: Department, archived: Department, archivedLane: SubDepartment, task: Task}
+     */
+    private function fixtureInActivation(array $projectAttributes = []): array
+    {
+        $fixture = $this->fixture($projectAttributes);
+
+        $activation = Department::create(['id' => 10, 'name' => 'Activation']);
+        $activationLane = SubDepartment::create([
+            'id' => 40,
+            'department_id' => $activation->id,
+            'name' => 'Activation New',
+            'show_in_move_list' => 1,
+        ]);
+        $archived = Department::create(['id' => 9, 'name' => 'Archived']);
+        $archivedLane = SubDepartment::create([
+            'id' => 41,
+            'department_id' => $archived->id,
+            'name' => 'Archived',
+            'show_in_move_list' => 1,
+        ]);
+        $this->staff($archived, 'ARCHIVE');
+
+        $fixture['project']->update([
+            'department_id' => $activation->id,
+            'sub_department_id' => $activationLane->id,
+        ]);
+        $fixture['task']->update(['status' => 'Completed']);
+
+        $task = Task::create([
+            'project_id' => $fixture['project']->id,
+            'employee_id' => $fixture['task']->employee_id,
+            'department_id' => $activation->id,
+            'sub_department_id' => $activationLane->id,
+            'status' => 'In-Progress',
+            'user_id' => $fixture['task']->user_id,
+        ]);
+
+        return array_merge($fixture, compact('activation', 'archived', 'archivedLane') + ['task' => $task]);
+    }
+
+    private function moveToArchived(array $fixture)
+    {
+        return $this->actingAs($this->superAdmin())->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'taskId' => $fixture['task']->id,
+            'departmentId' => $fixture['archived']->id,
+            'subDepartmentId' => $fixture['archivedLane']->id,
+        ]);
+    }
+
+    public function test_activation_cannot_be_archived_without_the_monitoring_link(): void
+    {
+        $fixture = $this->fixtureInActivation(['monitoring_link' => '   ']);
+
+        $response = $this->moveToArchived($fixture)
             ->assertStatus(422)
             ->assertJson([
-                'requires' => 'department_fields',
-                'department_name' => 'Installation',
-                'missing_field_labels' => ['Monitoring Link'],
+                'status' => 422,
+                'requires' => 'monitoring_link',
+                'title' => 'Monitoring Link required',
             ]);
 
-        $this->assertStringContainsString('Monitoring Link', $response->json('error'));
-        $this->assertSame($fixture['installation']->id, (int) $fixture['project']->refresh()->department_id);
+        // The refusal says why, and where to go to enter the link.
+        $this->assertStringContainsString('Monitoring Link is empty', $response->json('error'));
+        $this->assertStringContainsString('Activation tab', $response->json('error'));
+        $this->assertNotEmpty($response->json('reason'));
+        $this->assertStringContainsString('Activation tab', $response->json('steps.0'));
+        $this->assertSame($fixture['activation']->id, (int) $fixture['project']->refresh()->department_id);
 
         $fixture['project']->update(['monitoring_link' => 'https://monitoring.example.com/site/9200']);
 
-        $this->moveToInspection($fixture)->assertOk()->assertJson(['status' => 200]);
-        $this->assertSame($fixture['inspection']->id, (int) $fixture['project']->refresh()->department_id);
+        $this->moveToArchived($fixture)->assertOk()->assertJson(['status' => 200]);
+        $this->assertSame($fixture['archived']->id, (int) $fixture['project']->refresh()->department_id);
+    }
+
+    public function test_a_project_archived_before_still_needs_the_link_to_be_archived_again(): void
+    {
+        $fixture = $this->fixtureInActivation();
+
+        // An old Archived stint makes moveProject() treat the move as
+        // backwards and skip the department-field check; this rule still runs.
+        Task::create([
+            'project_id' => $fixture['project']->id,
+            'employee_id' => $fixture['task']->employee_id,
+            'department_id' => $fixture['archived']->id,
+            'sub_department_id' => $fixture['archivedLane']->id,
+            'status' => 'Completed',
+            'user_id' => $fixture['task']->user_id,
+        ]);
+
+        $this->moveToArchived($fixture)
+            ->assertStatus(422)
+            ->assertJson(['requires' => 'monitoring_link']);
+    }
+
+    public function test_the_monitoring_link_can_be_entered_from_activation(): void
+    {
+        $fixture = $this->fixtureInActivation();
+        // The form reads the customer's finance option when it mounts.
+        CustomerFinance::create([
+            'customer_id' => $fixture['project']->customer_id,
+            'finance_option_id' => FinanceOption::firstOrCreate(
+                ['name' => 'Prepaid PPA'],
+                ['loan_id' => 0, 'holdback' => 0, 'dollar_watt_value' => 0, 'pto_restriction' => 0, 'no_of_days' => 0]
+            )->id,
+            'contract_amount' => 30000,
+            'redline_costs' => 20000,
+            'adders' => 0,
+            'commission' => 2000,
+            'dealer_fee' => 0,
+            'dealer_fee_amount' => 0,
+            'module_type_cost' => 120,
+            'inverter_base_cost' => 1000,
+        ]);
+
+        // Empty: the box is on Activation's form.
+        Livewire::actingAs($this->superAdmin())
+            ->test(EditFields::class, ['project' => $fixture['project']])
+            ->assertSet('departmentId', 10)
+            ->assertSee('Monitoring Link')
+            ->set('monitoring_link', 'https://monitoring.example.com/site/9200')
+            ->call('updateProjectFields')
+            ->assertSet('messageType', 'success')
+            // Saved: the box is gone - a wrong link is fixed from Installation.
+            ->assertDontSee('Monitoring Link');
+
+        $this->assertSame('https://monitoring.example.com/site/9200', $fixture['project']->refresh()->monitoring_link);
+
+        // With a link on file the form shows no box and never overwrites it.
+        Livewire::actingAs($this->superAdmin())
+            ->test(EditFields::class, ['project' => $fixture['project']])
+            ->assertDontSee('Monitoring Link')
+            ->set('monitoring_link', '')
+            ->call('updateProjectFields')
+            ->assertSet('messageType', 'success');
+
+        $this->assertSame('https://monitoring.example.com/site/9200', $fixture['project']->refresh()->monitoring_link);
+
+        $this->moveToArchived($fixture)->assertOk();
     }
 
     public function test_moving_back_from_installation_does_not_need_the_monitoring_link(): void
