@@ -146,7 +146,27 @@
                 </select>
             </div>
 
-            <div class="sq-field">
+            @if($billUpload)
+            <div class="sq-billup" id="sq-billup">
+                <div class="sq-billup-pick" id="sq-billup-pick">
+                    <div class="sq-billup-text">
+                        <strong>Have your electric bill?</strong>
+                        <span>Upload it as a PDF and we'll read your actual usage from it - no guessing.</span>
+                    </div>
+                    <label class="sq-btn sq-btn-ghost sq-btn-sm" for="sq-bill-file">Upload bill (PDF)</label>
+                    <input type="file" id="sq-bill-file" accept="application/pdf,.pdf" hidden>
+                </div>
+                <div class="sq-billup-reading" id="sq-billup-reading" hidden>
+                    <span class="sq-spinner"></span>
+                    <span>Reading your bill… this can take up to a minute.</span>
+                </div>
+                <div class="sq-billup-result" id="sq-billup-result" hidden></div>
+                <p class="sq-error" id="sq-billup-error" hidden></p>
+                <p class="sq-billup-privacy">Your bill is read by AI (Anthropic's Claude) only to find your electricity use. {{ $brand['name'] }} keeps it private and uses it only for your quote.</p>
+            </div>
+            @endif
+
+            <div class="sq-field" id="sq-bill-manual">
                 <div class="sq-bill-head">
                     <label class="sq-label" for="sq-bill">Average monthly electric bill</label>
                     <div class="sq-bill-value">$<input id="sq-bill-input" type="number" min="10" max="10000" step="5" inputmode="numeric"></div>
@@ -254,7 +274,9 @@
             'roof' => route('solar-quote.roof'),
             'estimate' => route('solar-quote.estimate'),
             'save' => route('solar-quote.save'),
+            'bill' => route('solar-quote.bill'),
         ],
+        'billMaxKb' => $billMaxKb,
         'energy' => $energy,
         'defaultRate' => $defaultRate,
         'mapsKey' => (bool) $mapsKey,

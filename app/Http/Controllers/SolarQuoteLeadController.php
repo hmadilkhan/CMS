@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\SolarQuote;
+use App\Models\SolarQuoteBill;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
@@ -46,9 +48,19 @@ class SolarQuoteLeadController extends Controller
     public function show(SolarQuote $solarQuote)
     {
         return view('solar-quotes.show', [
-            'quote' => $solarQuote->load('utilityCompany'),
+            'quote' => $solarQuote->load('utilityCompany', 'bills'),
             'mapsKey' => config('solar_quote.google.maps_key'),
         ]);
+    }
+
+    /** The bill the homeowner uploaded (private disk), opened in the browser. */
+    public function bill(SolarQuote $solarQuote, SolarQuoteBill $bill)
+    {
+        abort_unless($bill->solar_quote_id === $solarQuote->id && Storage::disk(SolarQuoteBill::DISK)->exists($bill->path), 404);
+
+        return Storage::disk(SolarQuoteBill::DISK)->response($bill->path, $solarQuote->reference.'-bill.pdf', [
+            'Content-Type' => 'application/pdf',
+        ], 'inline');
     }
 
     public function update(Request $request, SolarQuote $solarQuote)

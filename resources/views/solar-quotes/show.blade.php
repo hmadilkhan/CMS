@@ -44,7 +44,7 @@
                             @endif
                         </dd>
                         <dt>Utility</dt><dd>{{ $quote->utilityCompany->name ?? 'Not specified' }}</dd>
-                        <dt>Monthly bill</dt><dd>${{ number_format((float) $quote->monthly_bill) }}</dd>
+                        <dt>Monthly bill</dt><dd>${{ number_format((float) $quote->monthly_bill) }}@if (data_get($quote->estimate, 'usage.source') === 'bill') <span class="sqq-sub">(from their uploaded bill)</span>@endif</dd>
                         <dt>Daytime use</dt><dd>{{ $quote->day_share !== null ? $quote->day_share.'%' : '-' }}</dd>
                         @if ($quote->message)
                         <dt>Message</dt><dd style="white-space: pre-line">{{ $quote->message }}</dd>
@@ -52,6 +52,46 @@
                     </dl>
                 </div>
             </div>
+
+            @if ($quote->bills->isNotEmpty())
+            @php $bill = $quote->bills->first(); $summary = $bill->summary ?? []; $read = $bill->data ?? []; @endphp
+            <div class="card operation-card mt-3">
+                <div class="card-header"><h4 class="card-title">Uploaded electric bill</h4></div>
+                <div class="card-body">
+                    <dl class="sqq-dl mb-3">
+                        <dt>File</dt><dd><a href="{{ route('solar-quotes.bill', [$quote, $bill]) }}" target="_blank" rel="noopener">{{ $bill->original_name ?: 'bill.pdf' }}</a> · {{ number_format($bill->size / 1024) }} KB</dd>
+                        @if ($bill->status === \App\Models\SolarQuoteBill::STATUS_READ)
+                        <dt>Utility</dt><dd>{{ $read['utility'] ?? '-' }}@if (! empty($read['cca_name'])) · {{ $read['cca_name'] }}@endif · {{ $read['rate_plan'] ?? '-' }}</dd>
+                        <dt>Billing period</dt><dd>{{ $read['billing_start'] ?? '?' }} to {{ $read['billing_end'] ?? '?' }} · {{ isset($read['total_kwh']) ? number_format((float) $read['total_kwh']).' kWh' : '-' }} · {{ isset($read['current_charges']) ? '$'.number_format((float) $read['current_charges'], 2) : '-' }}</dd>
+                        @if ($summary['usable'] ?? false)
+                        <dt>Yearly use</dt><dd>{{ number_format((int) $summary['annual_kwh']) }} kWh ({{ ['history_12' => '12 months of history', 'history_partial' => count($summary['months'] ?? []).' months of history, averaged', 'one_period' => 'one billing period only'][$summary['basis']] ?? $summary['basis'] }}) · ${{ $summary['rate'] }}/kWh {{ ($summary['rate_source'] ?? '') === 'bill' ? 'from the bill' : 'assumed for the utility' }}</dd>
+                        @else
+                        <dt>Not used</dt><dd>{{ $summary['message'] ?? 'The bill could not be used to size the system.' }}</dd>
+                        @endif
+                        @if (! empty($read['has_solar_nem']))
+                        <dt>Solar</dt><dd>Already net metered{{ isset($read['imported_kwh']) ? ' · '.number_format((float) $read['imported_kwh']).' kWh from the grid' : '' }}{{ isset($read['exported_kwh']) ? ' · '.number_format((float) $read['exported_kwh']).' kWh exported' : '' }}</dd>
+                        @endif
+                        @if (! empty($read['notes']))
+                        <dt>Reader notes</dt><dd>{{ $read['notes'] }}</dd>
+                        @endif
+                        @else
+                        <dt>Status</dt><dd>Could not be read</dd>
+                        @endif
+                    </dl>
+                    @if (! empty($summary['months']))
+                    <table class="table operation-table sqq-lines mb-0">
+                        <thead><tr><th>Month</th><th>kWh</th></tr></thead>
+                        <tbody>
+                            @foreach ($summary['months'] as $month)
+                            <tr><td>{{ \Carbon\Carbon::createFromFormat('!Y-m', $month['month'])->format('M Y') }}</td><td>{{ number_format((int) $month['kwh']) }}</td></tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                    @endif
+                    <p class="sqq-sub mt-2 mb-0">Read by AI from the PDF - check the file before relying on a figure.</p>
+                </div>
+            </div>
+            @endif
 
             @if ($quote->estimate)
             <div class="card operation-card mt-3">

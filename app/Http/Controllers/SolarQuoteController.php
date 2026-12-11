@@ -3,13 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\SolarQuote;
+use App\Models\SolarQuoteBill;
 use App\Services\GoogleSolarService;
 use App\Services\SolarQuoteService;
+use App\Services\UtilityBillReader;
 use App\Support\PhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -21,7 +24,11 @@ use Illuminate\Validation\Rule;
  */
 class SolarQuoteController extends Controller
 {
-    public function __construct(private SolarQuoteService $quotes, private GoogleSolarService $google)
+    public function __construct(
+        private SolarQuoteService $quotes,
+        private GoogleSolarService $google,
+        private UtilityBillReader $bills,
+    )
     {
     }
 
@@ -36,6 +43,8 @@ class SolarQuoteController extends Controller
                 'panel_footprint_m2' => (float) config('solar_quote.energy.panel_footprint_m2'),
             ],
             'defaultRate' => (float) config('solar_quote.tariff.default_rate'),
+            'billUpload' => $this->bills->enabled(),
+            'billMaxKb' => (int) config('solar_quote.bill.max_kb', 10240),
         ]);
     }
 
@@ -79,9 +88,70 @@ class SolarQuoteController extends Controller
         ]);
     }
 
+    /**
+     * "Upload your bill": keeps the PDF privately, has Claude read it and
+     * returns the usage it shows. The browser gets a token to send with the
+     * estimate; the figures it is sized from never come back from the browser.
+     */
+    public function bill(Request $request): JsonResponse
+    {
+        if (! $this->bills->enabled()) {
+            return response()->json(['ok' => false, 'message' => 'Bill upload is not available right now. Enter your monthly bill below.'], 503);
+        }
+
+        $request->validate([
+            'bill' => ['required', 'file', 'mimetypes:application/pdf', 'max:'.(int) config('solar_quote.bill.max_kb', 10240)],
+        ], [
+            'bill.mimetypes' => 'Please upload your bill as a PDF.',
+            'bill.max' => 'That file is too large. Upload a PDF under '.round(config('solar_quote.bill.max_kb', 10240) / 1024).' MB.',
+        ]);
+
+        $file = $request->file('bill');
+        $pdf = (string) file_get_contents($file->getRealPath());
+        $sha = hash('sha256', $pdf);
+        $path = 'solar-quote-bills/'.now()->format('Y/m').'/'.Str::uuid().'.pdf';
+        Storage::disk(SolarQuoteBill::DISK)->put($path, $pdf);
+
+        $bill = new SolarQuoteBill([
+            'path' => $path,
+            'original_name' => mb_substr((string) $file->getClientOriginalName(), 0, 255),
+            'size' => strlen($pdf),
+            'sha256' => $sha,
+            'ip' => $request->ip(),
+        ]);
+
+        // The same file again (a second try, a back button) is not paid for twice.
+        $earlier = SolarQuoteBill::query()->where('sha256', $sha)->where('status', SolarQuoteBill::STATUS_READ)
+            ->where('created_at', '>=', now()->subDays((int) config('solar_quote.bill.reuse_days', 30)))
+            ->latest('id')->first();
+
+        try {
+            $read = $earlier
+                ? ['data' => $earlier->data, 'model' => $earlier->model, 'input_tokens' => 0, 'output_tokens' => 0]
+                : $this->bills->read($pdf);
+        } catch (\Throwable $e) {
+            Log::warning('Solar quote bill not read: '.$e->getMessage());
+            $bill->fill(['status' => SolarQuoteBill::STATUS_FAILED, 'error' => mb_substr($e->getMessage(), 0, 500)])->save();
+
+            return response()->json(['ok' => false, 'message' => 'We could not read that bill. Enter your monthly bill below instead.'], 422);
+        }
+
+        $summary = UtilityBillReader::summarize($read['data'], $this->quotes->utilities());
+        $bill->fill([
+            'status' => SolarQuoteBill::STATUS_READ,
+            'data' => $read['data'],
+            'summary' => $summary,
+            'model' => $read['model'],
+            'input_tokens' => $read['input_tokens'],
+            'output_tokens' => $read['output_tokens'],
+        ])->save();
+
+        return response()->json(['ok' => true, 'token' => $bill->token, 'summary' => $this->publicSummary($summary)]);
+    }
+
     public function estimate(Request $request): JsonResponse
     {
-        $estimate = $this->quotes->estimate($request->validate($this->choiceRules()));
+        $estimate = $this->quotes->estimate($this->withBill($request->validate($this->choiceRules())));
 
         return response()->json($estimate, $estimate['ok'] ? 200 : 422);
     }
@@ -116,6 +186,7 @@ class SolarQuoteController extends Controller
             'message' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $data = $this->withBill($data);
         $estimate = $this->quotes->estimate($data);
 
         $quote = filled($data['token'] ?? null)
@@ -137,7 +208,7 @@ class SolarQuoteController extends Controller
             'roof_source' => $estimate['roof']['source'] ?? $data['roof_mode'],
             'roof_polygons' => $data['roof_mode'] === 'manual' ? ($data['polygons'] ?? []) : null,
             'utility_company_id' => $data['utility_company_id'] ?? null,
-            'monthly_bill' => $data['monthly_bill'],
+            'monthly_bill' => $estimate['usage']['monthly_bill'] ?? $data['monthly_bill'],
             'day_share' => $data['day_share'] ?? null,
             'coverage' => $estimate['selected_coverage'] ?? ($data['coverage'] ?? null),
             'battery_tier' => $estimate['selected_battery'] ?? ($data['battery'] ?? null),
@@ -163,6 +234,10 @@ class SolarQuoteController extends Controller
 
         $quote->save();
 
+        if ($data['bill_record'] ?? null) {
+            $data['bill_record']->update(['solar_quote_id' => $quote->id]);
+        }
+
         if ($data['stage'] === 'submit') {
             $this->notify($quote);
         }
@@ -187,7 +262,27 @@ class SolarQuoteController extends Controller
             'battery' => ['nullable', 'string', 'max:20'],
             'inverter_type_id' => ['nullable', 'integer'],
             'module_type_id' => ['nullable', 'integer'],
+            'bill_token' => ['nullable', 'uuid'],
         ];
+    }
+
+    /** The uploaded bill's summary, when the browser holds a token for a usable one. */
+    private function withBill(array $data): array
+    {
+        $bill = SolarQuoteBill::usableByToken($data['bill_token'] ?? null);
+        $data['bill'] = $bill?->summary;
+        $data['bill_record'] = $bill;
+
+        return $data;
+    }
+
+    /** What the page shows about a bill: usage and rate, nothing personal. */
+    private function publicSummary(array $summary): array
+    {
+        return collect($summary)->only([
+            'usable', 'annual_kwh', 'monthly_kwh', 'rate', 'rate_source', 'monthly_bill', 'utility_name',
+            'utility_company_id', 'rate_plan', 'billing_end', 'months', 'basis', 'message',
+        ])->all();
     }
 
     /** What the visitor saw, without the lists of alternatives. */
@@ -214,6 +309,9 @@ class SolarQuoteController extends Controller
             "Phone: {$quote->phone}",
             "Address: {$quote->address}",
             sprintf('Bill: $%s / month', number_format((float) $quote->monthly_bill)),
+            ($quote->estimate['usage']['source'] ?? null) === 'bill'
+                ? sprintf('Usage: %s kWh / year, read from the uploaded bill (in the CRM)', number_format((float) $quote->estimate['usage']['annual_kwh']))
+                : '',
             sprintf('System: %d panels, %s kW, battery %s kWh', $quote->panels, $quote->system_kw, $quote->battery_kwh),
             sprintf('Estimate: $%s - $%s', number_format((float) $quote->estimate_low), number_format((float) $quote->estimate_high)),
             $quote->message ? "Message: {$quote->message}" : '',

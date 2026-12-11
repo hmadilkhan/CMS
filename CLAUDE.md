@@ -871,6 +871,11 @@ Quotes` permission). **Read `docs/solar-quote.md` before changing it.**
 - Markup is a placeholder (`SOLAR_QUOTE_MARKUP_PERCENT`, default 0 = redline).
 - Assets are in `public/assets/solar-quote/` - a `public/solar-quote/` folder
   would shadow the route.
+- **Upload your bill**: the visitor may upload a PDF electric bill; Claude Opus 5.5
+  (`UtilityBillReader`, official `anthropic-ai/sdk`, `ANTHROPIC_API_KEY`) reads it
+  and the quote is sized from its yearly use (`bill_token` → `solar_quote_bills`).
+  Files on the private disk, shown in the CRM quote page. Net-metered bills are
+  not used to size. See "Upload your bill" in the doc.
 - Covered by `SolarQuoteTest`.
 
 ## General development notes

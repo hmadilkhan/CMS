@@ -322,3 +322,29 @@ body.sq-updating .sq-option, body.sq-updating .sq-tier, body.sq-updating .sq-quo
     .sq-roofbar .sq-bar { flex: none; }
     .sq-map-hint { white-space: normal; text-align: center; width: 88%; }
 }
+
+/* Upload your bill (step 3) */
+.sq-billup { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 4px 0 18px; background: var(--bg); }
+.sq-billup.is-drag { border-color: var(--brand); background: var(--brand-soft); }
+.sq-billup-pick { display: flex; align-items: center; gap: 14px; }
+.sq-billup-text { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.sq-billup-text span { color: var(--muted); font-size: 13px; }
+.sq-billup-pick .sq-btn { white-space: nowrap; cursor: pointer; }
+.sq-billup-reading { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); }
+.sq-billup-privacy { color: var(--muted); font-size: 11.5px; margin: 10px 0 0; }
+.sq-billup-result .sq-billup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sq-billup-result .sq-billup-head strong { font-size: 15px; }
+.sq-billup-result .sq-billup-sub { color: var(--muted); font-size: 13px; }
+.sq-billup-figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 8px; }
+.sq-billup-figs div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.sq-billup-figs b { display: block; font-size: 16px; }
+.sq-billup-figs span { color: var(--muted); font-size: 12px; }
+.sq-billup-bars { display: flex; align-items: flex-end; gap: 3px; height: 54px; margin: 6px 0 2px; }
+.sq-billup-bars i { flex: 1; background: var(--brand); opacity: .75; border-radius: 3px 3px 0 0; min-height: 2px; }
+.sq-billup-months { display: flex; gap: 3px; font-size: 10px; color: var(--muted); }
+.sq-billup-months span { flex: 1; text-align: center; }
+.sq-billup-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+@media (max-width: 560px) {
+  .sq-billup-pick { flex-direction: column; align-items: stretch; text-align: left; }
+  .sq-billup-figs { grid-template-columns: 1fr 1fr; }
+}

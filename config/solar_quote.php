@@ -50,6 +50,33 @@ return [
         'saves_per_hour' => (int) env('SOLAR_QUOTE_SAVES_PER_HOUR', 20),
     ],
 
+    // "Upload your bill": Claude reads a PDF electricity bill and the quote is
+    // sized from the usage it shows. Off when ANTHROPIC_API_KEY is missing.
+    'bill' => [
+        'enabled' => (bool) env('SOLAR_QUOTE_BILL_UPLOAD', true),
+        'model' => env('SOLAR_QUOTE_BILL_MODEL', 'claude-opus-5-5'),
+        'effort' => env('SOLAR_QUOTE_BILL_EFFORT', 'high'),
+        'max_kb' => (int) env('SOLAR_QUOTE_BILL_MAX_KB', 10240),
+        'timeout' => (int) env('SOLAR_QUOTE_BILL_TIMEOUT', 150),
+        // Each read is a paid API call: per visitor, and for the whole site.
+        'per_day' => (int) env('SOLAR_QUOTE_BILL_PER_DAY', 6),
+        'site_per_day' => (int) env('SOLAR_QUOTE_BILL_SITE_PER_DAY', 150),
+        // The same file uploaded again is not read again within this many days.
+        'reuse_days' => 30,
+        // A bill's own $/kWh is used only inside this band, else the utility's.
+        'rate_min' => 0.10,
+        'rate_max' => 0.80,
+        // Names on bills -> a fragment of the utility_companies name.
+        'utility_aliases' => [
+            'SCE' => 'Southern California Edison',
+            'PG&E' => 'Pacific Gas',
+            'SDG&E' => 'San Diego Gas',
+            'LADWP' => 'Los Angeles Department of Water',
+            'IID' => 'Imperial Irrigation',
+            'SMUD' => 'Sacramento Municipal',
+        ],
+    ],
+
     // Who is emailed when a quote is submitted (comma separated). Empty = none.
     'notify_emails' => array_values(array_filter(array_map('trim', explode(',', (string) env('SOLAR_QUOTE_NOTIFY_EMAILS', ''))))),
 

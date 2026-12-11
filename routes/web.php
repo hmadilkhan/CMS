@@ -138,6 +138,7 @@ Route::middleware('auth')->group(function () {
         Route::get('solar-quotes', [App\Http\Controllers\SolarQuoteLeadController::class, 'index'])->name('solar-quotes.index');
         Route::get('solar-quotes/{solarQuote}', [App\Http\Controllers\SolarQuoteLeadController::class, 'show'])->name('solar-quotes.show');
         Route::put('solar-quotes/{solarQuote}', [App\Http\Controllers\SolarQuoteLeadController::class, 'update'])->name('solar-quotes.update');
+        Route::get('solar-quotes/{solarQuote}/bills/{bill}', [App\Http\Controllers\SolarQuoteLeadController::class, 'bill'])->name('solar-quotes.bill');
     });
 
     /* TRANSACTION PORTAL - money in and out, week by week. Each section has its

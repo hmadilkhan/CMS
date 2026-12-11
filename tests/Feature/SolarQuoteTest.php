@@ -3,13 +3,17 @@
 namespace Tests\Feature;
 
 use App\Models\SolarQuote;
+use App\Models\SolarQuoteBill;
 use App\Models\User;
 use App\Models\UserType;
 use App\Services\SolarQuoteService;
+use App\Services\UtilityBillReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -388,5 +392,202 @@ class SolarQuoteTest extends TestCase
         $this->actingAs($staff)->put(route('solar-quotes.update', $quote), ['status' => 'contacted', 'staff_notes' => 'Left a voicemail'])
             ->assertRedirect(route('solar-quotes.show', $quote));
         $this->assertDatabaseHas('solar_quotes', ['id' => $quote->id, 'status' => 'contacted', 'staff_notes' => 'Left a voicemail']);
+    }
+
+    // ---------- Upload your bill ----------
+
+    /** What Claude returns for a typical SCE bill: 13 months of kWh per day. */
+    private function sceBillData(array $overrides = []): array
+    {
+        $history = [];
+        foreach (range(0, 12) as $i) {
+            $history[] = ['month' => now()->startOfMonth()->subMonths(12 - $i)->format('Y-m'), 'value' => 20];
+        }
+
+        return array_merge([
+            'is_utility_bill' => true, 'utility' => 'SCE', 'rate_plan' => 'TOU-D-4-9PM', 'is_tou' => true,
+            'has_solar_nem' => false, 'cca_name' => null, 'service_city' => 'Irvine', 'service_zip' => '92618',
+            'billing_start' => '2026-10-10', 'billing_end' => '2026-11-09', 'billing_days' => 30,
+            'total_kwh' => 600, 'imported_kwh' => null, 'exported_kwh' => null,
+            'current_charges' => 210, 'amount_due' => 210, 'baseline_kwh' => 300,
+            'history_unit' => 'kwh_per_day', 'history_source' => 'chart', 'history' => $history, 'notes' => '',
+        ], $overrides);
+    }
+
+    /** Swaps the paid Claude call for a canned answer; returns the call counter. */
+    private function fakeBillReader(?array $data = null, bool $fails = false): \stdClass
+    {
+        $calls = new \stdClass;
+        $calls->count = 0;
+        $data ??= $this->sceBillData();
+
+        $this->app->instance(UtilityBillReader::class, new class($data, $fails, $calls) extends UtilityBillReader
+        {
+            public function __construct(private array $data, private bool $fails, private \stdClass $calls)
+            {
+            }
+
+            public function enabled(): bool
+            {
+                return true;
+            }
+
+            public function read(string $pdf): array
+            {
+                $this->calls->count++;
+                if ($this->fails) {
+                    throw new \RuntimeException('stop reason refusal');
+                }
+
+                return ['data' => $this->data, 'model' => 'claude-opus-5-5', 'input_tokens' => 12000, 'output_tokens' => 900];
+            }
+        });
+
+        return $calls;
+    }
+
+    private function pdf(string $body = 'bill one'): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent('my bill.pdf', "%PDF-1.4\n".$body."\n%%EOF");
+    }
+
+    public function test_a_bills_history_becomes_a_year_of_use_and_its_own_rate(): void
+    {
+        $utilities = app(SolarQuoteService::class)->utilities();
+        $data = $this->sceBillData();
+        $summary = UtilityBillReader::summarize($data, $utilities);
+
+        // The last 12 of the 13 months, kWh/day x days in each month.
+        $expected = collect($data['history'])->slice(-12)
+            ->sum(fn ($point) => 20 * \Carbon\Carbon::createFromFormat('!Y-m', $point['month'])->daysInMonth);
+
+        $this->assertTrue($summary['usable']);
+        $this->assertSame('history_12', $summary['basis']);
+        $this->assertCount(12, $summary['months']);
+        $this->assertSame($expected, $summary['annual_kwh']);
+        $this->assertSame(0.35, $summary['rate']);
+        $this->assertSame('bill', $summary['rate_source']);
+        $this->assertSame((int) round($expected * 0.35 / 12), $summary['monthly_bill']);
+        $this->assertSame($this->sce, $summary['utility_company_id']);
+
+        // A few months: averaged up to a year. None: one period x 365.
+        $partial = UtilityBillReader::summarize($this->sceBillData(['history_unit' => 'kwh_per_month', 'history' => [
+            ['month' => '2026-08', 'value' => 900], ['month' => '2026-09', 'value' => 700], ['month' => '2026-10', 'value' => 500],
+        ]]), $utilities);
+        $this->assertSame(['history_partial', 8400], [$partial['basis'], $partial['annual_kwh']]);
+
+        $single = UtilityBillReader::summarize($this->sceBillData(['history' => [], 'history_unit' => 'none']), $utilities);
+        $this->assertSame(['one_period', 7300], [$single['basis'], $single['annual_kwh']]);
+
+        // A rate far outside the band falls back to the utility's.
+        $odd = UtilityBillReader::summarize($this->sceBillData(['current_charges' => 12]), $utilities);
+        $this->assertSame(['utility', 0.36], [$odd['rate_source'], $odd['rate']]);
+    }
+
+    public function test_a_net_metered_bill_or_another_document_is_not_used_to_size(): void
+    {
+        $utilities = app(SolarQuoteService::class)->utilities();
+
+        $solar = UtilityBillReader::summarize($this->sceBillData(['has_solar_nem' => true]), $utilities);
+        $this->assertFalse($solar['usable']);
+        $this->assertStringContainsString('solar panels already', $solar['message']);
+
+        $other = UtilityBillReader::summarize($this->sceBillData(['is_utility_bill' => false]), $utilities);
+        $this->assertFalse($other['usable']);
+
+        $empty = UtilityBillReader::summarize($this->sceBillData(['history' => [], 'total_kwh' => null]), $utilities);
+        $this->assertFalse($empty['usable']);
+    }
+
+    public function test_an_uploaded_bill_sizes_the_quote_and_is_linked_to_it(): void
+    {
+        Storage::fake('local');
+        $calls = $this->fakeBillReader();
+
+        $response = $this->post(route('solar-quote.bill'), ['bill' => $this->pdf()], ['Accept' => 'application/json'])
+            ->assertOk()->assertJson(['ok' => true, 'summary' => ['usable' => true, 'basis' => 'history_12']]);
+        $token = $response->json('token');
+        $summary = $response->json('summary');
+
+        // Nothing personal goes back to the page.
+        $this->assertArrayNotHasKey('service_zip', $summary);
+        $bill = SolarQuoteBill::where('token', $token)->firstOrFail();
+        Storage::disk('local')->assertExists($bill->path);
+        $this->assertStringStartsWith('solar-quote-bills/', $bill->path);
+        $this->assertSame('read', $bill->status);
+
+        // The same file again is not read (or paid for) twice.
+        $this->post(route('solar-quote.bill'), ['bill' => $this->pdf()], ['Accept' => 'application/json'])->assertOk();
+        $this->assertSame(1, $calls->count);
+
+        // The estimate uses the bill's year of use, whatever bill amount is typed.
+        $estimate = $this->postJson(route('solar-quote.estimate'), $this->choices(['monthly_bill' => 40, 'bill_token' => $token]))->assertOk()->json();
+        $this->assertSame('bill', $estimate['usage']['source']);
+        $this->assertEquals($summary['annual_kwh'], $estimate['usage']['annual_kwh']);
+        $this->assertEquals(0.35, $estimate['usage']['rate']);
+
+        $typed = $this->postJson(route('solar-quote.estimate'), $this->choices(['monthly_bill' => 40]))->json();
+        $this->assertSame('typed', $typed['usage']['source']);
+
+        $saved = $this->postJson(route('solar-quote.save'), $this->choices(['bill_token' => $token]) + $this->contact() + ['stage' => 'details'])->assertOk()->json();
+        $quote = SolarQuote::where('token', $saved['token'])->firstOrFail();
+        $this->assertSame($quote->id, $bill->fresh()->solar_quote_id);
+        $this->assertEquals(round($summary['annual_kwh'] * 0.35 / 12, 2), (float) $quote->monthly_bill);
+
+        // The CRM shows what was read and serves the file to staff only.
+        UserType::firstOrCreate(['name' => 'Admin']);
+        $staff = User::factory()->create(['user_type_id' => 1]);
+        $role = Role::firstOrCreate(['name' => 'Employee', 'guard_name' => 'web']);
+        $role->givePermissionTo(Permission::firstOrCreate(['name' => 'Solar Quotes', 'guard_name' => 'web']));
+        $staff->syncRoles([$role]);
+
+        $this->actingAs($staff->fresh())->get(route('solar-quotes.show', $quote))->assertOk()
+            ->assertSee('Uploaded electric bill')->assertSee('TOU-D-4-9PM')->assertSee('12 months of history');
+        $this->actingAs($staff->fresh())->get(route('solar-quotes.bill', [$quote, $bill]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+
+        $other = SolarQuote::create($this->contact(['email' => 'x@example.com', 'phone' => '(909) 630-2052']) + ['status' => 'submitted', 'monthly_bill' => 1]);
+        $this->actingAs($staff->fresh())->get(route('solar-quotes.bill', [$other, $bill]))->assertNotFound();
+
+        // The factory makes everyone an Employee; this one has another role only.
+        $outsider = User::factory()->create(['user_type_id' => 1]);
+        $outsider->syncRoles([Role::firstOrCreate(['name' => 'Sales Person', 'guard_name' => 'web'])]);
+        $this->actingAs($outsider->fresh())->get(route('solar-quotes.bill', [$quote, $bill]))->assertForbidden();
+    }
+
+    public function test_a_bill_that_cannot_be_used_does_not_size_the_quote(): void
+    {
+        Storage::fake('local');
+        $this->fakeBillReader($this->sceBillData(['has_solar_nem' => true]));
+
+        $token = $this->post(route('solar-quote.bill'), ['bill' => $this->pdf()], ['Accept' => 'application/json'])
+            ->assertOk()->assertJson(['summary' => ['usable' => false]])->json('token');
+
+        $estimate = $this->postJson(route('solar-quote.estimate'), $this->choices(['bill_token' => $token]))->json();
+        $this->assertSame('typed', $estimate['usage']['source']);
+    }
+
+    public function test_only_a_pdf_is_read_and_a_failed_read_is_recorded(): void
+    {
+        Storage::fake('local');
+        $calls = $this->fakeBillReader(fails: true);
+
+        $this->post(route('solar-quote.bill'), ['bill' => UploadedFile::fake()->create('bill.jpg', 10, 'image/jpeg')], ['Accept' => 'application/json'])
+            ->assertStatus(422)->assertJsonValidationErrors('bill');
+        $this->assertSame(0, $calls->count);
+
+        $this->post(route('solar-quote.bill'), ['bill' => $this->pdf()], ['Accept' => 'application/json'])
+            ->assertStatus(422)->assertJson(['ok' => false]);
+        $this->assertDatabaseHas('solar_quote_bills', ['status' => 'failed']);
+    }
+
+    public function test_the_upload_is_off_without_an_api_key(): void
+    {
+        config(['services.anthropic.api_key' => null]);
+
+        $this->get(route('solar-quote.index'))->assertOk()->assertDontSee('sq-bill-file');
+        $this->post(route('solar-quote.bill'), ['bill' => $this->pdf()], ['Accept' => 'application/json'])->assertStatus(503);
+
+        config(['services.anthropic.api_key' => 'test']);
+        $this->get(route('solar-quote.index'))->assertOk()->assertSee('sq-bill-file');
     }
 }

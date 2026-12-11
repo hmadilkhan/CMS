@@ -86,7 +86,8 @@ class SolarQuoteService
      *
      * @param  array  $in  lat, lng, roof_mode (solar_api|manual), polygons,
      *                     monthly_bill, utility_company_id, day_share (0-100),
-     *                     coverage, battery, inverter_type_id, module_type_id
+     *                     coverage, battery, inverter_type_id, module_type_id,
+     *                     bill (an uploaded bill's summary, see usage())
      */
     public function estimate(array $in): array
     {
@@ -307,9 +308,22 @@ class SolarQuoteService
         $dayShare = min(0.95, max(0.05, ((float) ($in['day_share'] ?? 50)) / 100));
         $monthlyKwh = $rate > 0 ? $bill / $rate : 0;
         $annual = $monthlyKwh * 12;
+
+        // An uploaded bill (UtilityBillReader::summarize) gives the use itself
+        // and the rate it was billed at; the typed bill amount is then ignored.
+        $fromBill = ($in['bill']['usable'] ?? false) && ($in['bill']['annual_kwh'] ?? 0) > 0;
+        if ($fromBill) {
+            $annual = (float) $in['bill']['annual_kwh'];
+            $rate = (float) $in['bill']['rate'];
+            $monthlyKwh = $annual / 12;
+            $bill = $monthlyKwh * $rate;
+        }
+
         $daily = $annual / 365;
 
         return [
+            'source' => $fromBill ? 'bill' : 'typed',
+            'bill_basis' => $fromBill ? ($in['bill']['basis'] ?? null) : null,
             'utility' => $utility?->name,
             'rate' => $rate,
             'monthly_bill' => round($bill, 2),

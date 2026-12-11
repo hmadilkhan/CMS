@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
@@ -60,6 +61,12 @@ class SolarQuote extends Model
     public function utilityCompany(): BelongsTo
     {
         return $this->belongsTo(UtilityCompany::class)->withTrashed();
+    }
+
+    /** Bills the visitor uploaded on the way to this quote. */
+    public function bills(): HasMany
+    {
+        return $this->hasMany(SolarQuoteBill::class)->latest('id');
     }
 
     public function getFullNameAttribute(): string

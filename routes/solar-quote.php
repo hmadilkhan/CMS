@@ -19,6 +19,7 @@ $group->name('solar-quote.')->middleware('throttle:solar_quote')->group(function
     Route::get('/', [SolarQuoteController::class, 'index'])->name('index');
     Route::get('/geocode', [SolarQuoteController::class, 'geocode'])->name('geocode');
     Route::get('/roof', [SolarQuoteController::class, 'roof'])->middleware('throttle:solar_quote_insights')->name('roof');
+    Route::post('/bill', [SolarQuoteController::class, 'bill'])->middleware('throttle:solar_quote_bill')->name('bill');
     Route::post('/estimate', [SolarQuoteController::class, 'estimate'])->name('estimate');
     Route::post('/save', [SolarQuoteController::class, 'save'])->middleware('throttle:solar_quote_save')->name('save');
 });

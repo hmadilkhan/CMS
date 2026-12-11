@@ -21,12 +21,13 @@
     var map = null, marker = null, mapsReady = false;
     var panelShapes = [], drawn = [], drawingPath = [], drawingShape = null, firstPointMarker = null;
     var estimateSeq = 0;
+    var billReading = false;
 
     function fresh() {
         return {
             step: 'address', reached: 0, place: null,
             roof: { mode: 'solar_api', insights: null, polygons: [], why: '' },
-            home: { first_name: '', last_name: '', email: '', phone: '', utility_company_id: '', monthly_bill: 200, day_share: 45 },
+            home: { first_name: '', last_name: '', email: '', phone: '', utility_company_id: '', monthly_bill: 200, day_share: 45, bill: null },
             coverage: null, battery: 'none', inverter_type_id: null, module_type_id: null,
             estimate: null, token: null, reference: null, tab: 'summary', message: ''
         };
@@ -101,7 +102,8 @@
             coverage: state.coverage,
             battery: state.battery,
             inverter_type_id: state.inverter_type_id,
-            module_type_id: state.module_type_id
+            module_type_id: state.module_type_id,
+            bill_token: billToken()
         };
         if (state.roof.mode === 'manual') { body.polygons = state.roof.polygons; }
         return Object.assign(body, extra || {});
@@ -613,6 +615,105 @@
         $('#sq-dayshare').value = state.home.day_share;
         renderDayNight();
         renderBillHint();
+        renderBillUpload();
+    }
+
+    // ---------- step 3: upload your bill ----------
+    /** The token of an uploaded bill the estimate is sized from, else null. */
+    function billToken() {
+        var bill = state.home.bill;
+        return bill && bill.summary && bill.summary.usable ? bill.token : null;
+    }
+
+    function renderBillUpload() {
+        var box = $('#sq-billup');
+        if (!box) { return; }
+        var bill = state.home.bill;
+        var usable = !!billToken();
+        $('#sq-billup-reading').hidden = !billReading;
+        $('#sq-billup-pick').hidden = billReading || usable;
+        $('#sq-billup-result').hidden = billReading || !usable;
+        $('#sq-bill-manual').hidden = usable && !billReading;
+        var error = $('#sq-billup-error');
+        var message = !billReading && bill && bill.summary && !bill.summary.usable ? bill.summary.message : '';
+        error.textContent = message || '';
+        error.hidden = !message;
+        if (usable && !billReading) { $('#sq-billup-result').innerHTML = billCard(bill.summary); }
+    }
+
+    function billCard(b) {
+        var months = b.months || [];
+        var basis = b.basis === 'history_12' ? 'Based on the last 12 months shown on your bill.'
+            : b.basis === 'history_partial' ? 'Based on the ' + months.length + ' months shown on your bill, averaged over a year.'
+            : 'Your bill shows no usage history, so this is from one billing period and may run high or low for the season.';
+        var bars = '';
+        if (months.length >= 3) {
+            var max = Math.max.apply(null, months.map(function (m) { return m.kwh; })) || 1;
+            var names = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+            bars = '<div class="sq-billup-bars" aria-hidden="true">' + months.map(function (m) {
+                return '<i style="height:' + Math.max(4, Math.round(m.kwh / max * 100)) + '%" title="' + esc(m.month + ': ' + num(m.kwh) + ' kWh') + '"></i>';
+            }).join('') + '</div><div class="sq-billup-months" aria-hidden="true">' + months.map(function (m) {
+                return '<span>' + names[Number(m.month.slice(5, 7)) - 1] + '</span>';
+            }).join('') + '</div>';
+        }
+        return '<div class="sq-billup-head"><strong>✓ Read from your ' + esc(b.utility_name || 'electric') + ' bill</strong>' +
+            (b.rate_plan ? '<span class="sq-billup-sub">Rate plan ' + esc(b.rate_plan) + '</span>' : '') + '</div>' +
+            '<div class="sq-billup-figs">' +
+            '<div><b>' + num(b.annual_kwh) + ' kWh</b><span>Yearly use</span></div>' +
+            '<div><b>' + money(b.monthly_bill) + '</b><span>Average monthly bill</span></div>' +
+            '<div><b>$' + Number(b.rate).toFixed(2) + '</b><span>per kWh' + (b.rate_source === 'bill' ? ' on your bill' : ' (typical)') + '</span></div>' +
+            '</div>' + bars +
+            '<p class="sq-hint">' + esc(basis) + '</p>' +
+            '<div class="sq-billup-actions">' +
+            '<button type="button" class="sq-btn sq-btn-link sq-btn-sm" data-action="bill-replace">Use a different bill</button>' +
+            '<button type="button" class="sq-btn sq-btn-link sq-btn-sm" data-action="bill-remove">Enter my bill amount instead</button>' +
+            '</div>';
+    }
+
+    function uploadBill(file) {
+        var error = $('#sq-billup-error');
+        var fail = function (message) { error.textContent = message; error.hidden = false; };
+        if (!file) { return; }
+        if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { fail('Please upload your bill as a PDF.'); return; }
+        if (cfg.billMaxKb && file.size > cfg.billMaxKb * 1024) { fail('That file is too large. Upload a PDF under ' + Math.round(cfg.billMaxKb / 1024) + ' MB.'); return; }
+
+        var form = new FormData();
+        form.append('bill', file);
+        billReading = true;
+        renderBillUpload();
+        fetch(cfg.routes.bill, {
+            method: 'POST', body: form, credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest' }
+        }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (data) {
+                if (response.status === 429) { data = { message: 'You have uploaded several bills already. Please enter your monthly bill below, or try again tomorrow.' }; }
+                if (response.status === 419) { data = { message: 'This page has expired. Please reload it.' }; }
+                if (response.status === 413) { data = { message: 'That file is too large.' }; }
+                data._ok = response.ok;
+                return data;
+            });
+        }).catch(function () {
+            return { _ok: false, message: 'Could not reach the server. Check your connection and try again.' };
+        }).then(function (data) {
+            billReading = false;
+            if (!data._ok || !data.ok) {
+                state.home.bill = null;
+                renderBillUpload();
+                fail(firstError(data));
+                return;
+            }
+            state.home.bill = { token: data.token, summary: data.summary };
+            var b = data.summary;
+            if (b.usable) {
+                state.home.monthly_bill = Math.max(10, Math.round(b.monthly_bill));
+                if (b.utility_company_id && $('#sq-utility option[value="' + b.utility_company_id + '"]')) {
+                    state.home.utility_company_id = String(b.utility_company_id);
+                    $('#sq-utility').value = state.home.utility_company_id;
+                }
+            }
+            save();
+            renderHome();
+        });
     }
 
     function currentRate() {
@@ -665,7 +766,9 @@
 
     /** Saves the quote; resolves true when it worked. */
     function persist(stage) {
-        var body = choices(Object.assign({}, state.home, {
+        var home = Object.assign({}, state.home);
+        delete home.bill;
+        var body = choices(Object.assign(home, {
             stage: stage,
             token: state.token,
             address: state.place.address,
@@ -851,6 +954,7 @@
         var row = function (label, value) { return '<div class="sq-drow"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>'; };
         return '<h4 class="sq-h4">Usage</h4>' +
             row('Utility', u.utility || 'Not specified') +
+            (u.source === 'bill' ? row('Usage from', 'Your uploaded bill') : '') +
             row('Electricity rate used', '$' + u.rate.toFixed(2) + ' / kWh') +
             row('Monthly bill', money(u.monthly_bill)) +
             row('Monthly use', num(u.monthly_kwh) + ' kWh') +
@@ -986,6 +1090,28 @@
     });
 
     function bindHome() {
+        var billBox = $('#sq-billup');
+        if (billBox) {
+            $('#sq-bill-file').addEventListener('change', function (event) {
+                uploadBill(event.target.files[0]);
+                event.target.value = '';
+            });
+            billBox.addEventListener('click', function (event) {
+                var action = event.target.closest('[data-action]');
+                if (!action) { return; }
+                if (action.dataset.action === 'bill-replace') { $('#sq-bill-file').click(); }
+                if (action.dataset.action === 'bill-remove') { state.home.bill = null; save(); renderHome(); }
+            });
+            ['dragenter', 'dragover'].forEach(function (name) {
+                billBox.addEventListener(name, function (event) { event.preventDefault(); billBox.classList.add('is-drag'); });
+            });
+            ['dragleave', 'drop'].forEach(function (name) {
+                billBox.addEventListener(name, function (event) { event.preventDefault(); billBox.classList.remove('is-drag'); });
+            });
+            billBox.addEventListener('drop', function (event) {
+                if (!billReading && event.dataTransfer.files.length) { uploadBill(event.dataTransfer.files[0]); }
+            });
+        }
         $('#sq-bill').addEventListener('input', function (event) {
             state.home.monthly_bill = Number(event.target.value);
             $('#sq-bill-input').value = state.home.monthly_bill;

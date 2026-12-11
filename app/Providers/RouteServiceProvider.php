@@ -46,6 +46,15 @@ class RouteServiceProvider extends ServiceProvider
             ];
         });
 
+        // Reading a bill is a paid Claude call: per visitor and site-wide caps.
+        RateLimiter::for('solar_quote_bill', function (Request $request) {
+            return [
+                Limit::perMinute(3)->by('bm'.$request->ip()),
+                Limit::perDay((int) config('solar_quote.bill.per_day', 6))->by('bd'.$request->ip()),
+                Limit::perDay((int) config('solar_quote.bill.site_per_day', 150))->by('solar-quote-bill-site'),
+            ];
+        });
+
         RateLimiter::for('solar_quote_save', function (Request $request) {
             return Limit::perHour((int) config('solar_quote.limits.saves_per_hour', 20))->by($request->ip());
         });
