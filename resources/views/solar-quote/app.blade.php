@@ -29,6 +29,7 @@
             <a class="sq-header-phone" href="tel:{{ preg_replace('/[^0-9+]/', '', $brand['phone']) }}">{{ $brand['phone'] }}</a>
         @endif
         <button type="button" class="sq-btn sq-btn-ghost sq-btn-sm" data-action="restart" hidden>Start over</button>
+        <a class="sq-header-logo" href="{{ $brand['website'] }}"><img src="{{ asset('assets/solar-quote/logo.png') }}" alt="{{ $brand['name'] }}" width="308" height="197"></a>
     </div>
 </header>
 
