@@ -46,6 +46,7 @@ class BackfillArchivedProjectZones extends Command
 
         $query = Project::query()
             ->whereNull('zone_id')
+            ->shownInZones()
             ->where('department_id', $departmentId)
             ->orderBy('id');
 

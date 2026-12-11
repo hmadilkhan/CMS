@@ -288,6 +288,7 @@ class OperationController extends Controller
                     "milestone_enabled" => $validated["milestone_enabled"],
                     "uses_tpo_split" => $validated["uses_tpo_split"] ?? 0,
                     "dealer_fee_base" => $validated["dealer_fee_base"] ?? "contract_amount",
+                    "show_in_zones" => $validated["show_in_zones"] ?? 1,
                 ]);
                 // The editor's rows when it sent them; otherwise the standard
                 // four, so turning milestones on later has a schedule to edit.
@@ -335,6 +336,9 @@ class OperationController extends Controller
             }
             if (array_key_exists("dealer_fee_base", $validated)) {
                 $adder->dealer_fee_base = $validated["dealer_fee_base"];
+            }
+            if (array_key_exists("show_in_zones", $validated)) {
+                $adder->show_in_zones = $validated["show_in_zones"];
             }
             DB::transaction(function () use ($request, $validated, $adder) {
                 $adder->save();
@@ -1320,6 +1324,7 @@ class OperationController extends Controller
             "milestone_enabled" => ["required", Rule::in([0, 1])],
             "uses_tpo_split" => ["sometimes", "required", Rule::in([0, 1])],
             "dealer_fee_base" => ["sometimes", "required", Rule::in(array_keys(FinanceOption::DEALER_FEE_BASES))],
+            "show_in_zones" => ["sometimes", "required", Rule::in([0, 1])],
         ];
 
         if (!empty($ignoreId)) {

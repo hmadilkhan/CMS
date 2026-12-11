@@ -671,6 +671,13 @@ department > sub-department the project is in. For that user the Zones section
 is drawn FIRST in Project Activity, above the department section (headed
 "Project Notes"); everyone else keeps departments first, Zones at the bottom.
 
+**Cash is kept off the board** (2026-12-11): a finance option's **Show in
+Zones** = No (`finance_options.show_in_zones`, Cash set by migration) means its
+projects are never enrolled or backfilled and are hidden from every lane / box
+(`Project::scopeShownInZones()`); the existing ones are taken off by the one-off
+`zones:remove-hidden-finance-options` (keeps those with zone notes/files/dates).
+See `docs/zones.md` §3.
+
 Projects archived in operations before the module existed had no zone and were
 invisible to the Funding Manager (Archived view + search read only `zone_id`);
 the one-off `php artisan zones:backfill-archive [--dry-run]` puts them in the

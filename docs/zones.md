@@ -115,6 +115,36 @@ moment already emails every Funding Manager "Project Ready for NTP Submittal".
   (`enterForFollowUp()`); removed at the client's request. Parking still leaves
   the zone alone (§7, `docs/follow-ups.md`).
 
+### Finance options kept off the board ("Show in Zones", 2026-12-11)
+
+A Cash deal has no lender, so the funding side has nothing to do with it. Each
+finance option has a **Show in Zones** Yes/No dropdown in Operations → Finance
+Options (`finance_options.show_in_zones`, default Yes); migration
+`2026_12_11_000002` set **Cash** to No. A project whose deal carries an option
+set to No:
+
+- is **never enrolled**: `ZoneService::enroll()` and `backfill()` return early
+  (`keptOffZones()`), and the three backfill commands skip it;
+- is **hidden from the board**, every lane, both boxes and their badges, even if
+  it still has a zone (`Project::scopeShownInZones()` in
+  `ZoneController::filteredProjects()`); the option is not offered in the
+  board's finance filter.
+
+A project with no finance option stays on. A deleted option still counts.
+Cash has no zone-triggered milestones, so nothing it pays waits on a zone.
+
+The projects already on the board are taken off by the one-off
+`php artisan zones:remove-hidden-finance-options [--dry-run] [--except=<id> ...]`:
+zone and `zone_entered_at` cleared, pending zone follow-ups resolved, an
+activity entry written. The zone history (`project_zone_movements`) is **kept**.
+A project with zone notes, files or dates is listed and left in its zone (still
+hidden from the board, and its project page keeps the Zones section so that
+work stays readable).
+
+Not handled: a deal switched from Cash to a loan after it passed Engineering
+is not enrolled on its own - the Funding Manager places it. Switching an
+option back to Yes shows only the projects that still have a zone.
+
 ---
 
 ## 4. The backfill (why most projects have no zone)

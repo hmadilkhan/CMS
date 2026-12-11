@@ -45,6 +45,18 @@ class FinanceOption extends Model
         return $this->usesCustomerPortion() && $this->dealer_fee_base === 'customer_portion';
     }
 
+    /**
+     * Do this option's projects belong on the Zones board? Set per option by
+     * the "Show in Zones" dropdown in Operations → Finance Options
+     * (`show_in_zones`). Cash was switched off by the migration that added it:
+     * no lender, nothing for the funding side to do. Project::scopeShownInZones()
+     * is what the board and the zone entry read.
+     */
+    public function showsInZones(): bool
+    {
+        return (bool) ($this->show_in_zones ?? true);
+    }
+
     public function milestones()
     {
         return $this->hasMany(FinanceOptionMilestone::class)->orderBy('sort_order');

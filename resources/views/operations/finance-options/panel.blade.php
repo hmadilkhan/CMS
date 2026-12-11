@@ -200,6 +200,18 @@
                             <div class="text-danger message mt-2">{{ $message }}</div>
                         @enderror
                     </div>
+                    {{-- No = this option's projects never go on the Zones board
+                         (Cash: no lender, nothing to fund). --}}
+                    <div class="col-xl-3 col-lg-4 col-md-6 col-12">
+                        <label class="form-label">Show in Zones</label>
+                        <select class="form-select select2" id="show_in_zones" name="show_in_zones" required>
+                            <option value="1" @if (old('show_in_zones', !empty($finance) ? (int) $finance->show_in_zones : 1) == 1) selected @endif>Yes</option>
+                            <option value="0" @if (old('show_in_zones', !empty($finance) ? (int) $finance->show_in_zones : 1) == 0) selected @endif>No</option>
+                        </select>
+                        @error('show_in_zones')
+                            <div class="text-danger message mt-2">{{ $message }}</div>
+                        @enderror
+                    </div>
                     {{-- The milestone schedule. Each row: what fires it, how much
                          (fixed, a percent of its base, or what is left of its
                          base), and who the transaction is for. Zone triggers
@@ -401,6 +413,7 @@
                         <th>Milestone</th>
                         <th>TPO Credit Split</th>
                         <th>Dealer Fee Base</th>
+                        <th>Show in Zones</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -421,6 +434,7 @@
                             <td>{{ $financeOption->milestone_enabled ? 'Yes (' . $financeOption->milestones->where('is_active', true)->count() . ')' : 'No' }}</td>
                             <td>{{ $financeOption->uses_tpo_split ? 'Yes' : 'No' }}</td>
                             <td>{{ \App\Models\FinanceOption::DEALER_FEE_BASES[$financeOption->dealer_fee_base] ?? 'Contract Amount' }}</td>
+                            <td>{{ $financeOption->show_in_zones ? 'Yes' : 'No' }}</td>
                             <td class="text-center">
                                 <a class="action-link" data-toggle="tooltip" title="Edit"
                                     href="{{ $screenUrl($financeOption->id) }}">

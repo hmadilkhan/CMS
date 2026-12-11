@@ -122,10 +122,19 @@ class ZoneService
         return true;
     }
 
-    /** Pull a project into the module at its entry zone. */
+    /**
+     * Is this project's finance option kept off the board ("Show in Zones" =
+     * No, e.g. Cash)? Such a project is never enrolled or backfilled.
+     */
+    public function keptOffZones(Project $project): bool
+    {
+        return ! Project::query()->whereKey($project->id)->shownInZones()->exists();
+    }
+
+    /** Pull a project into the module at its entry zone - unless its finance option is kept off. */
     public function enroll(Project $project): void
     {
-        if ($project->zone_id) {
+        if ($project->zone_id || $this->keptOffZones($project)) {
             return;
         }
 
@@ -182,7 +191,7 @@ class ZoneService
      */
     public function backfill(Project $project, Zone $zone, ?\DateTimeInterface $enteredAt = null, ?string $note = null): bool
     {
-        if ($project->zone_id) {
+        if ($project->zone_id || $this->keptOffZones($project)) {
             return false;
         }
 

@@ -38,6 +38,7 @@ class BackfillProjectZones extends Command
 
         $query = Project::query()
             ->whereNull('zone_id')
+            ->shownInZones()
             ->whereNotIn('department_id', (array) config('zones.backfill.skip_departments', []))
             ->orderBy('id');
 

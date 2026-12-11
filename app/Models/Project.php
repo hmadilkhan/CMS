@@ -232,6 +232,24 @@ class Project extends Model
         return $this->belongsTo(Zone::class, 'zone_id', 'id');
     }
 
+    /**
+     * Projects whose deal's finance option may be on the Zones board - every
+     * project except one whose option has "Show in Zones" = No (Cash). A
+     * project with no finance option stays on. A deleted (retired) option
+     * still counts, as it does everywhere a customer carries one.
+     */
+    public function scopeShownInZones($query)
+    {
+        return $query->whereNotExists(function ($sub) {
+            $sub->selectRaw('1')
+                ->from('customer_finances')
+                ->join('finance_options', 'finance_options.id', '=', 'customer_finances.finance_option_id')
+                ->whereColumn('customer_finances.customer_id', 'projects.customer_id')
+                ->whereNull('customer_finances.deleted_at')
+                ->where('finance_options.show_in_zones', false);
+        });
+    }
+
     public function zoneDates()
     {
         return $this->hasMany(ProjectZoneDate::class);

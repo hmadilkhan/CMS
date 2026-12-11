@@ -392,6 +392,9 @@ class ZoneController extends Controller
 
         return Project::query()
             ->whereIn('projects.zone_id', $zoneIds)
+            // A finance option with "Show in Zones" = No (Cash) is never on
+            // the board, even for a project that still carries a zone.
+            ->shownInZones()
             ->when($department !== 'all' && $department !== null && $department !== '', function ($query) use ($department) {
                 $query->where('projects.department_id', $department);
             })
@@ -430,7 +433,7 @@ class ZoneController extends Controller
     /**
      * The finance filter's choices: every live finance option, plus any removed
      * one a project on the board still carries - otherwise those projects could
-     * never be filtered to.
+     * never be filtered to. Options kept off the board (Cash) are not offered.
      */
     private function financeOptions()
     {
@@ -444,6 +447,7 @@ class ZoneController extends Controller
 
         return FinanceOption::withTrashed()
             ->where(fn ($query) => $query->whereNull('deleted_at')->orWhereIn('id', $inUse))
+            ->where('show_in_zones', true)
             ->orderBy('name')
             ->get(['id', 'name']);
     }

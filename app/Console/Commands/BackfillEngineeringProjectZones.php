@@ -40,6 +40,7 @@ class BackfillEngineeringProjectZones extends Command
 
         $query = Project::query()
             ->whereNull('zone_id')
+            ->shownInZones()
             ->where('department_id', (int) config('zones.entry.department_id'))
             ->orderBy('id');
 
