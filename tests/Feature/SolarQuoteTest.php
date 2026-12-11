@@ -240,6 +240,29 @@ class SolarQuoteTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_panels_keep_googles_layout_order(): void
+    {
+        // Google lists its layout order, which is not strictly best-first.
+        Http::fake(['solar.googleapis.com/*' => Http::response([
+            'center' => ['latitude' => 34.05, 'longitude' => -118.25],
+            'imageryQuality' => 'HIGH',
+            'solarPotential' => [
+                'maxArrayPanelsCount' => 3, 'maxArrayAreaMeters2' => 6, 'panelCapacityWatts' => 400,
+                'panelHeightMeters' => 1.879, 'panelWidthMeters' => 1.045,
+                'roofSegmentStats' => [['pitchDegrees' => 20, 'azimuthDegrees' => 180, 'stats' => ['areaMeters2' => 60]]],
+                'solarPanels' => [
+                    ['center' => ['latitude' => 34.0501, 'longitude' => -118.25], 'yearlyEnergyDcKwh' => 500, 'segmentIndex' => 0],
+                    ['center' => ['latitude' => 34.0502, 'longitude' => -118.25], 'yearlyEnergyDcKwh' => 510, 'segmentIndex' => 0],
+                    ['center' => ['latitude' => 34.0503, 'longitude' => -118.25], 'yearlyEnergyDcKwh' => 400, 'segmentIndex' => 0],
+                ],
+            ],
+        ])]);
+
+        $roof = $this->getJson(route('solar-quote.roof', ['lat' => 34.05, 'lng' => -118.25]))->assertOk()->json();
+
+        $this->assertSame([34.0501, 34.0502, 34.0503], array_column($roof['panels'], 0));
+    }
+
     public function test_a_roof_google_has_no_imagery_for_asks_for_an_outline(): void
     {
         Http::fake(['solar.googleapis.com/*' => Http::response(['error' => ['code' => 404]], 404)]);

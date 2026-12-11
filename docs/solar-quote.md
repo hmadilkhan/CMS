@@ -32,7 +32,10 @@ No login. It runs on its own subdomain (or under `/solar-quote` locally).
    made after March 2025 and does not work on ours - do not go back to it. If
    suggestions are unavailable, "Find my roof" geocodes on the server. The pin is draggable onto the roof.
 2. **Roof** - `GET roof` asks the Solar API for the building. Found: its best
-   panel spots are drawn on the map (best-first by yearly energy). Not found (or
+   panel spots are drawn on the map, in Google's own layout order (the first N
+   panels are Google's N-panel layout - do not re-sort them by energy). Later
+   steps draw the panels the quote uses solid and the rest of the roof's as
+   outlines, so the picture matches the roof step. Not found (or
    the visitor prefers) → they outline roof sections by clicking corners.
 3. **Your home** - name, email, phone, utility, monthly bill, day/night split.
    Or **upload the electric bill (PDF)**: its usage replaces the bill slider
@@ -80,7 +83,7 @@ asserts none of their values appear in the estimate response.
   and the monthly bill shown and stored = yearly kWh × that rate ÷ 12.
 - Solar API: Google's panels are `panelCapacityWatts` (400 W); each one's yearly
   DC kWh is scaled to our panel's watts and × `dc_to_ac` (0.85). The panels needed
-  for a coverage = the fewest best-first panels whose sum reaches the target.
+  for a coverage = the fewest panels, in Google's order, whose sum reaches the target.
 - Outline: area (m², projected shoelace) × `usable_roof_share` ÷ `panel_footprint_m2`
   panels, each making `watts/1000 × fallback_kwh_per_kw_year`.
 

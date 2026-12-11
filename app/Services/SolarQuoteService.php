@@ -232,7 +232,7 @@ class SolarQuoteService
 
     /**
      * How many panels the roof holds and what each one makes a year (AC kWh).
-     * Google's panels are sorted best-first, so the first N are the best N.
+     * Google's panels are in its own layout order: the first N are the N-panel layout Google would build.
      */
     private function roof(array $in, float $moduleWatts): array
     {
@@ -292,7 +292,7 @@ class SolarQuoteService
             : (float) config('solar_quote.energy.fallback_kwh_per_kw_year');
     }
 
-    /** Yearly AC kWh of the best N panels. */
+    /** Yearly AC kWh of the first N panels (Google's N-panel layout). */
     private function production(array $roof, int $panels): float
     {
         return array_sum(array_slice($roof['panel_kwh'], 0, $panels));

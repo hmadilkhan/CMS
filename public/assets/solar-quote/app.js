@@ -562,9 +562,20 @@
         });
     }
 
-    function showPanels(count) {
+    var PANEL_USED = { strokeColor: '#c7d2fe', strokeOpacity: 0.9, strokeWeight: 1, fillColor: '#1e3a8a', fillOpacity: 0.88 };
+    var PANEL_SPARE = { strokeColor: '#1e3a8a', strokeOpacity: 0.9, strokeWeight: 1, fillColor: '#bfdbfe', fillOpacity: 0.45 };
+
+    /**
+     * The first `count` panels solid. With `spare`, the rest of what fits is
+     * outlined, so the roof looks the same as on the roof step.
+     */
+    function showPanels(count, spare) {
         buildPanels();
-        panelShapes.forEach(function (shape, i) { shape.setMap(i < count ? map : null); });
+        panelShapes.forEach(function (shape, i) {
+            var used = i < count;
+            shape.setOptions(used ? PANEL_USED : PANEL_SPARE);
+            shape.setMap(used || spare ? map : null);
+        });
     }
 
     function clearPanels() {
@@ -579,12 +590,12 @@
 
         if (marker) { marker.setMap(step === 'address' || (step === 'roof' && auto) ? map : null); }
 
-        var panels = 0;
+        var panels = 0, spare = false;
         if (auto) {
             if (step === 'roof') { panels = state.roof.insights.max_panels; }
-            if (['solar', 'review'].indexOf(step) >= 0 && state.estimate) { panels = state.estimate.system.panels; }
+            if (['solar', 'review'].indexOf(step) >= 0 && state.estimate) { panels = state.estimate.system.panels; spare = true; }
         }
-        if (auto || panelShapes.length) { showPanels(panels); }
+        if (auto || panelShapes.length) { showPanels(panels, spare); }
 
         var showDrawn = state.roof.mode === 'manual' && ['roof', 'solar', 'review'].indexOf(step) >= 0;
         if (showDrawn) { restoreDrawing(); }
@@ -592,7 +603,10 @@
             polygon.setMap(showDrawn ? map : null);
             polygon.setEditable(step === 'roof');
         });
-        if (drawingShape) { drawingShape.setMap(step === 'roof' ? map : null); }
+        // An unfinished outline (line + its yellow first corner) belongs to drawing only.
+        var drawing = step === 'roof' && state.roof.mode === 'manual';
+        if (drawingShape) { drawingShape.setMap(drawing ? map : null); }
+        if (firstPointMarker) { firstPointMarker.setMap(drawing ? map : null); }
         $('#sq-draw-toolbar').hidden = !(step === 'roof' && state.roof.mode === 'manual');
         map.setOptions({ draggableCursor: step === 'roof' && state.roof.mode === 'manual' ? 'crosshair' : null });
         updateHint();
@@ -1058,6 +1072,10 @@
                 state.estimate = null;
                 save(); render(); break;
             case 'auto-mode':
+                // Leaving drawing drops a section that was never closed.
+                drawingPath = [];
+                if (drawingShape) { drawingShape.setMap(null); drawingShape = null; }
+                if (firstPointMarker) { firstPointMarker.setMap(null); firstPointMarker = null; }
                 state.roof.mode = 'solar_api';
                 state.estimate = null;
                 save(); render(); break;

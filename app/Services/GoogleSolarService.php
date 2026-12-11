@@ -27,7 +27,8 @@ class GoogleSolarService
      */
     public function buildingInsights(float $lat, float $lng): array
     {
-        $key = sprintf('solar_quote:bi:%.5f,%.5f', $lat, $lng);
+        // v2: panels in Google's order (entries before were re-sorted by kWh).
+        $key = sprintf('solar_quote:bi2:%.5f,%.5f', $lat, $lng);
 
         if (($cached = Cache::get($key)) !== null) {
             return $cached;
@@ -164,8 +165,8 @@ class GoogleSolarService
             ];
         }
 
-        // Panels are listed best-first: the first N are the N Google would use.
-        usort($panels, fn ($a, $b) => $b['kwh'] <=> $a['kwh']);
+        // Kept in Google's order: its N-panel layout (solarPanelConfigs) is the
+        // first N of this list. Re-sorting by kWh broke that layout.
 
         $date = $data['imageryDate'] ?? null;
 
