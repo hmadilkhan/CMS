@@ -19,17 +19,13 @@
 --}}
 <header class="sq-header">
     <a class="sq-brand" href="{{ $brand['website'] }}">
-        <span class="sq-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="7"/><g stroke-width="2.4" stroke-linecap="round"><path d="M16 2.5v4M16 25.5v4M2.5 16h4M25.5 16h4M6.4 6.4l2.8 2.8M22.8 22.8l2.8 2.8M6.4 25.6l2.8-2.8M22.8 9.2l2.8-2.8"/></g></svg>
-        </span>
-        <span>{{ $brand['name'] }}</span>
+        <img class="sq-brand-logo" src="{{ asset('assets/solar-quote/logo.png') }}?v={{ filemtime(public_path('assets/solar-quote/logo.png')) }}" alt="{{ $brand['name'] }}" width="308" height="197">
     </a>
     <div class="sq-header-right">
         @if($brand['phone'])
             <a class="sq-header-phone" href="tel:{{ preg_replace('/[^0-9+]/', '', $brand['phone']) }}">{{ $brand['phone'] }}</a>
         @endif
         <button type="button" class="sq-btn sq-btn-ghost sq-btn-sm" data-action="restart" hidden>Start over</button>
-        <a class="sq-header-logo" href="{{ $brand['website'] }}"><img src="{{ asset('assets/solar-quote/logo.png') }}" alt="{{ $brand['name'] }}" width="308" height="197"></a>
     </div>
 </header>
 

@@ -28,11 +28,9 @@ button { font: inherit; color: inherit; }
 /* header */
 .sq-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; }
 .sq-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; color: var(--ink); text-decoration: none; letter-spacing: -.01em; }
-.sq-brand-mark svg { width: 30px; height: 30px; display: block; fill: var(--sun); stroke: var(--sun); }
 .sq-header-right { display: flex; align-items: center; gap: 14px; }
 .sq-header-phone { color: var(--brand); font-weight: 700; text-decoration: none; }
-.sq-header-logo { display: block; line-height: 0; }
-.sq-header-logo img { height: 48px; width: auto; display: block; }
+.sq-brand-logo { height: 52px; width: auto; display: block; }
 
 /* stepper */
 .sq-steps { padding: 4px 20px 10px; }
@@ -314,7 +312,7 @@ body.sq-updating .sq-option, body.sq-updating .sq-tier, body.sq-updating .sq-quo
 }
 @media (max-width: 600px) {
     .sq-header { padding: 14px 16px; }
-    .sq-header-logo img { height: 36px; }
+    .sq-brand-logo { height: 40px; }
     .sq-main { padding: 10px 14px 40px; }
     .sq-step-label { display: none; }
     .sq-title { font-size: 24px; }
