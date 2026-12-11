@@ -382,7 +382,11 @@ carries `reason` + `steps` (where to enter it), which `showMoveFailure()` in
 editable, so the same `monitoring_link` box is on Installation's form and on
 Activation's - but Activation shows it (edit and read-only) **only while the
 saved link is empty**, and `EditFields` writes it from Activation only then. A
-wrong link is fixed by moving the project back to Installation (client decision). Cancelling a project
+wrong link is fixed by moving the project back to Installation (client decision). **Funding Manager** (any user holding the role):
+their department fields are read-only, except the Monitoring Link - on the tab
+of the department the project is in now (Installation or Activation), and only
+while it is empty (`ViewFields::canEnterMonitoringLink` / `saveMonitoringLink`,
+writes that column alone, 2026-12-11). Covered by `FundingManagerMonitoringLinkTest`. Cancelling a project
 (`projectStatus()` → Archived) is deliberately not gated.
 Once filled, the project header shows a **Monitoring Site** button beside the
 `#code` that opens it in a new tab (`Project::monitoring_url` adds `https://` when

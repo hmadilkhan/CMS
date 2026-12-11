@@ -1,4 +1,9 @@
 <div class="row">
+    @if ($monitoringLinkSaved)
+        <div class="col-12">
+            <div class="alert alert-success">Monitoring Link saved.</div>
+        </div>
+    @endif
     @if ($departmentId == 1)
         <div class="col-sm-6 mb-3">
             <label for="utility_company" class="form-label">Utility Company</label>
@@ -134,10 +139,14 @@
                 <input disabled class="form-control" type="date" value="{{ $project->hoa_approval_date }}">
             </div>
         @endif
-        <div class="col-sm-6 mb-3">
-            <label for="monitoring_link" class="form-label">Monitoring Link</label>
-            <input disabled class="form-control" type="text" value="{{ $project->monitoring_link }}">
-        </div>
+        @if ($canEnterMonitoringLink)
+            @include('livewire.project.project-fields.partials.monitoring-link-entry')
+        @else
+            <div class="col-sm-6 mb-3">
+                <label for="monitoring_link" class="form-label">Monitoring Link</label>
+                <input disabled class="form-control" type="text" value="{{ $project->monitoring_link }}">
+            </div>
+        @endif
 
     @endif
     @if ($departmentId == 6)
@@ -177,7 +186,9 @@
             <input disabled class="form-control" type="date" value="{{ $project->system_activation_date }}">
         </div>
         {{-- As on the edit form: only while the link is still empty. --}}
-        @if (trim((string) $project->monitoring_link) === '')
+        @if ($canEnterMonitoringLink)
+            @include('livewire.project.project-fields.partials.monitoring-link-entry')
+        @elseif (trim((string) $project->monitoring_link) === '')
             <div class="col-sm-6 mb-3">
                 <label for="monitoring_link" class="form-label">Monitoring Link</label>
                 <input disabled class="form-control" type="text" value="">
