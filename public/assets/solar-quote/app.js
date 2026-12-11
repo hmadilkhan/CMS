@@ -251,16 +251,144 @@
         }
     }
 
+    // Places API (New) components: { longText, shortText, types }.
     function addressParts(components) {
         var parts = { city: null, state: null, zip: null };
         (components || []).forEach(function (c) {
             var types = c.types || [];
-            if (types.indexOf('locality') >= 0) { parts.city = c.long_name; }
-            else if (!parts.city && types.indexOf('sublocality') >= 0) { parts.city = c.long_name; }
-            else if (types.indexOf('administrative_area_level_1') >= 0) { parts.state = c.short_name; }
-            else if (types.indexOf('postal_code') >= 0) { parts.zip = c.long_name; }
+            if (types.indexOf('locality') >= 0) { parts.city = c.longText; }
+            else if (!parts.city && types.indexOf('sublocality') >= 0) { parts.city = c.longText; }
+            else if (types.indexOf('administrative_area_level_1') >= 0) { parts.state = c.shortText; }
+            else if (types.indexOf('postal_code') >= 0) { parts.zip = c.longText; }
         });
         return parts;
+    }
+
+    // Address suggestions from the Places API (New), drawn under our own input.
+    // The legacy google.maps.places.Autocomplete widget is closed to projects
+    // made after March 2025. Without Places, typing + "Find my roof" still
+    // geocodes on the server.
+    var suggest = { items: [], active: -1, token: null, timer: null, seq: 0, off: false };
+
+    function bindAddressSuggestions() {
+        var places = google.maps.places;
+        if (!places || !places.AutocompleteSuggestion || !places.AutocompleteSessionToken) { return; }
+        var input = $('#sq-address');
+
+        input.addEventListener('input', function () {
+            clearTimeout(suggest.timer);
+            suggest.timer = setTimeout(fetchSuggestions, 200);
+        });
+        input.addEventListener('keydown', function (event) {
+            var open = !$('#sq-suggestions').hidden;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                if (!open) { return; }
+                event.preventDefault();
+                var step = event.key === 'ArrowDown' ? 1 : -1;
+                // cycles through -1 (the typed text) and every suggestion
+                suggest.active = (suggest.active + 1 + step + suggest.items.length + 1) % (suggest.items.length + 1) - 1;
+                drawSuggestions();
+            } else if (event.key === 'Enter' && open && suggest.active >= 0) {
+                event.preventDefault();
+                pickSuggestion(suggest.active);
+            } else if (event.key === 'Escape' && open) {
+                closeSuggestions();
+            }
+        });
+        input.addEventListener('blur', closeSuggestions);
+        // mousedown, not click: it fires before the input's blur closes the list.
+        $('#sq-suggestions').addEventListener('mousedown', function (event) {
+            var item = event.target.closest('[data-index]');
+            event.preventDefault();
+            if (item) { pickSuggestion(Number(item.dataset.index)); }
+        });
+    }
+
+    function fetchSuggestions() {
+        var text = $('#sq-address').value.trim();
+        var seq = ++suggest.seq;
+        if (suggest.off || text.length < 3 || document.activeElement !== $('#sq-address')) { closeSuggestions(); return; }
+        if (!suggest.token) { suggest.token = new google.maps.places.AutocompleteSessionToken(); }
+        google.maps.places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+            input: text,
+            sessionToken: suggest.token,
+            includedRegionCodes: ['us'],
+            includedPrimaryTypes: ['street_address', 'premise', 'subpremise']
+        }).then(function (response) {
+            if (seq !== suggest.seq) { return; }
+            suggest.items = (response.suggestions || []).map(function (s) { return s.placePrediction; }).filter(Boolean);
+            suggest.active = -1;
+            drawSuggestions();
+        }).catch(function () {
+            // Places (New) not enabled on the key: stop asking, the server geocode remains.
+            suggest.off = true;
+            closeSuggestions();
+        });
+    }
+
+    function drawSuggestions() {
+        var list = $('#sq-suggestions');
+        list.textContent = '';
+        suggest.items.forEach(function (prediction, index) {
+            var li = document.createElement('li');
+            li.className = 'sq-suggestion' + (index === suggest.active ? ' is-active' : '');
+            li.id = 'sq-suggestion-' + index;
+            li.dataset.index = index;
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', index === suggest.active ? 'true' : 'false');
+            var main = document.createElement('span');
+            main.className = 'sq-suggestion-main';
+            main.textContent = prediction.mainText ? prediction.mainText.text : prediction.text.text;
+            li.appendChild(main);
+            if (prediction.secondaryText && prediction.secondaryText.text) {
+                var sub = document.createElement('span');
+                sub.className = 'sq-suggestion-sub';
+                sub.textContent = prediction.secondaryText.text;
+                li.appendChild(sub);
+            }
+            list.appendChild(li);
+        });
+        if (suggest.items.length) {
+            var credit = document.createElement('li');
+            credit.className = 'sq-suggestions-credit';
+            credit.setAttribute('aria-hidden', 'true');
+            credit.textContent = 'Powered by Google';
+            list.appendChild(credit);
+        }
+        list.hidden = !suggest.items.length;
+        var input = $('#sq-address');
+        input.setAttribute('aria-expanded', suggest.items.length ? 'true' : 'false');
+        if (suggest.active >= 0) { input.setAttribute('aria-activedescendant', 'sq-suggestion-' + suggest.active); }
+        else { input.removeAttribute('aria-activedescendant'); }
+    }
+
+    function closeSuggestions() {
+        suggest.seq++; // a reply still in flight must not reopen the list
+        suggest.items = [];
+        suggest.active = -1;
+        drawSuggestions();
+    }
+
+    function pickSuggestion(index) {
+        var prediction = suggest.items[index];
+        if (!prediction) { return; }
+        var input = $('#sq-address');
+        input.value = prediction.text.text;
+        closeSuggestions();
+        suggest.token = null; // fetchFields below ends the billing session
+        var place = prediction.toPlace();
+        place.fetchFields({ fields: ['formattedAddress', 'location', 'addressComponents'] }).then(function () {
+            if (!place.location) { throw new Error('no location'); }
+            var parts = addressParts(place.addressComponents);
+            input.value = place.formattedAddress;
+            setPlace({
+                lat: place.location.lat(), lng: place.location.lng(),
+                address: place.formattedAddress, city: parts.city, state: parts.state, zip: parts.zip
+            });
+        }).catch(function () {
+            // Fall back to the server geocode of the picked text.
+            $('#sq-address-form').requestSubmit();
+        });
     }
 
     function onAddressSubmit(event) {
@@ -904,24 +1032,7 @@
         map.addListener('click', onMapClick);
         if (state.place) { placeMarker(); }
 
-        try {
-            var autocomplete = new google.maps.places.Autocomplete($('#sq-address'), {
-                componentRestrictions: { country: 'us' },
-                fields: ['formatted_address', 'geometry', 'address_components'],
-                types: ['address']
-            });
-            autocomplete.addListener('place_changed', function () {
-                var place = autocomplete.getPlace();
-                if (!place || !place.geometry) { return; }
-                var parts = addressParts(place.address_components);
-                setPlace({
-                    lat: place.geometry.location.lat(), lng: place.geometry.location.lng(),
-                    address: place.formatted_address, city: parts.city, state: parts.state, zip: parts.zip
-                });
-            });
-        } catch (e) {
-            // Places unavailable: typing + "Find my roof" geocodes on the server.
-        }
+        bindAddressSuggestions();
 
         render();
         if (state.step === 'roof') { enterRoof(); }

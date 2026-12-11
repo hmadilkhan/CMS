@@ -66,7 +66,11 @@
             <form class="sq-address-form" id="sq-address-form" autocomplete="off">
                 <label class="sq-label" for="sq-address">Home address</label>
                 <div class="sq-input-row">
-                    <input id="sq-address" class="sq-input" type="text" placeholder="1234 Main St, Los Angeles, CA" required>
+                    <div class="sq-ac">
+                        <input id="sq-address" class="sq-input" type="text" placeholder="1234 Main St, Los Angeles, CA" required
+                               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sq-suggestions">
+                        <ul class="sq-suggestions" id="sq-suggestions" role="listbox" aria-label="Address suggestions" hidden></ul>
+                    </div>
                     <button class="sq-btn sq-btn-primary" type="submit">Find my roof</button>
                 </div>
                 <p class="sq-error" id="sq-address-error" hidden></p>

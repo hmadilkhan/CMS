@@ -25,8 +25,11 @@ No login. It runs on its own subdomain (or under `/solar-quote` locally).
 
 ## The steps
 
-1. **Address** - Places autocomplete (US only). If autocomplete is unavailable,
-   "Find my roof" geocodes on the server. The pin is draggable onto the roof.
+1. **Address** - address suggestions (US only) from the **Places API (New)**
+   (`AutocompleteSuggestion`), drawn by `app.js` under the page's own input. The
+   legacy `google.maps.places.Autocomplete` widget is closed to Google projects
+   made after March 2025 and does not work on ours - do not go back to it. If
+   suggestions are unavailable, "Find my roof" geocodes on the server. The pin is draggable onto the roof.
 2. **Roof** - `GET roof` asks the Solar API for the building. Found: its best
    panel spots are drawn on the map (best-first by yearly energy). Not found (or
    the visitor prefers) → they outline roof sections by clicking corners.
@@ -109,7 +112,7 @@ cash price.
 
 Two keys (both default to `GOOGLE_MAPS_API_KEY`):
 
-- `SOLAR_QUOTE_MAPS_KEY` - **browser**: Maps JavaScript API + Places API.
+- `SOLAR_QUOTE_MAPS_KEY` - **browser**: Maps JavaScript API + Places API (New).
   Restrict by HTTP referrer to the quote subdomain.
 - `SOLAR_API_KEY` - **server**: Solar API + Geocoding API. Restrict by IP /
   API, never expose it.
