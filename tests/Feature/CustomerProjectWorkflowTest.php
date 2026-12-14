@@ -656,4 +656,88 @@ class CustomerProjectWorkflowTest extends TestCase
 
         $this->actingAs($admin)->get(route('projects.show', $project))->assertOk();
     }
+
+    public function test_a_new_construction_customer_starts_in_new_deals_with_the_flag_on_its_project(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        // A New Construction lane placed first must never be the starting lane.
+        SubDepartment::create(['department_id' => 1, 'name' => SubDepartment::NEW_CONSTRUCTION, 'order' => -1]);
+
+        $this->actingAs($admin)
+            ->post(route('customers.store'), [...$this->validCustomerPayload($basics), 'adu' => 1])
+            ->assertRedirect(route('customers.index'));
+
+        $project = Project::whereHas('customer', fn ($q) => $q->where('email', 'workflow.customer@example.com'))->first();
+        $this->assertSame($basics['subDepartment']->id, $project->sub_department_id);
+        $this->assertSame(1, (int) $project->is_adu);
+        $this->assertDatabaseHas('tasks', ['project_id' => $project->id, 'sub_department_id' => $basics['subDepartment']->id]);
+    }
+
+    public function test_editing_a_customer_sets_the_project_flag_and_keeps_the_lane(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        $holds = SubDepartment::create(['department_id' => 1, 'name' => 'Sales Holds From Engineering', 'order' => 2]);
+        $payload = $this->validCustomerPayload($basics);
+
+        $this->actingAs($admin)->post(route('customers.store'), $payload)->assertRedirect(route('customers.index'));
+        $customer = Customer::where('email', 'workflow.customer@example.com')->first();
+        $project = $customer->project()->first();
+        $project->update(['sub_department_id' => $holds->id]);
+
+        $this->actingAs($admin)
+            ->put(route('customers.update', $customer), [...$payload, 'adu' => 1])
+            ->assertRedirect(route('customers.index'));
+
+        $project->refresh();
+        $this->assertSame(1, (int) $project->is_adu);
+        $this->assertSame($holds->id, $project->sub_department_id, 'Editing the customer must not move the project out of its lane.');
+
+        // A request without the field keeps the flag on file.
+        $withoutFlag = $payload;
+        unset($withoutFlag['adu']);
+        $this->actingAs($admin)->put(route('customers.update', $customer), $withoutFlag)->assertRedirect(route('customers.index'));
+        $this->assertSame(1, (int) $project->fresh()->is_adu);
+
+        $this->actingAs($admin)->put(route('customers.update', $customer), [...$payload, 'adu' => 0]);
+        $this->assertSame(0, (int) $project->fresh()->is_adu);
+    }
+
+    public function test_editing_a_customer_whose_project_sits_in_a_switched_off_lane_moves_it_to_new_deals(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        $retired = SubDepartment::create(['department_id' => 1, 'name' => SubDepartment::NEW_CONSTRUCTION, 'order' => 3, 'is_active' => false]);
+        $payload = $this->validCustomerPayload($basics);
+
+        $this->actingAs($admin)->post(route('customers.store'), $payload);
+        $customer = Customer::where('email', 'workflow.customer@example.com')->first();
+        $project = $customer->project()->first();
+        $project->update(['sub_department_id' => $retired->id]);
+        $project->task()->update(['sub_department_id' => $retired->id]);
+
+        $this->actingAs($admin)->put(route('customers.update', $customer), $payload)->assertRedirect(route('customers.index'));
+
+        $this->assertSame($basics['subDepartment']->id, $project->fresh()->sub_department_id);
+        $this->assertDatabaseHas('tasks', ['project_id' => $project->id, 'sub_department_id' => $basics['subDepartment']->id]);
+    }
+
+    public function test_the_project_page_shows_the_new_construction_chip_only_on_flagged_projects(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+
+        $this->actingAs($admin)->post(route('customers.store'), [...$this->validCustomerPayload($basics), 'adu' => 1]);
+        $project = Project::latest('id')->first();
+
+        $this->actingAs($admin)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('project-site-chip is-new-construction', false);
+
+        $project->update(['is_adu' => 0]);
+        $this->actingAs($admin)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertDontSee('project-site-chip is-new-construction', false);
+    }
 }

@@ -325,11 +325,11 @@
                             @enderror
                         </div>
                         <div class="col-sm-4">
-                            <label class="form-label premium-label">Is ADU?</label>
+                            <label class="form-label premium-label">New Construction?</label>
                             <select class="form-select select2 premium-input" id="adu" name="adu">
-                                <option value="">Select ADU</option>
-                                <option @selected($customer->is_adu == 1) value="1">Yes</option>
-                                <option @selected($customer->is_adu == 0) value="0">No</option>
+                                <option value="">Select</option>
+                                <option @selected(($customer->project?->is_adu ?? $customer->is_adu) == 1) value="1">Yes</option>
+                                <option @selected(($customer->project?->is_adu ?? $customer->is_adu) == 0) value="0">No</option>
                             </select>
                             @error('adu')
                                 <div class="text-danger mt-2">{{ $message }}</div>

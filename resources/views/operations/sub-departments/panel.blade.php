@@ -111,13 +111,21 @@
             </thead>
             <tbody>
                 @foreach ($subDepartments as $key => $list)
-                <tr>
+                <tr @class(['text-muted' => ! $list->is_active])>
                     <td>{{ ++$key }}</td>
                     <td>{{ $list->department->name ?? 'N/A' }}</td>
-                    <td>{{ $list->name }}</td>
+                    <td>
+                        {{ $list->name }}
+                        @unless ($list->is_active)
+                            {{-- Retired lane (is_active = 0): kept only for the task history that names it. --}}
+                            <span class="badge bg-dark ms-1" title="Not on the board or in any move list. Kept so past Department Logs keep the name.">Switched off</span>
+                        @endunless
+                    </td>
                     <td class="cost-value">{{ $list->order }}</td>
                     <td>
-                        @if ($list->show_in_move_list)
+                        @if (! $list->is_active)
+                            <span class="badge bg-secondary">Off</span>
+                        @elseif ($list->show_in_move_list)
                             <span class="badge bg-success">Shown</span>
                         @else
                             <span class="badge bg-secondary">Hidden</span>

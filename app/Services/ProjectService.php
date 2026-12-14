@@ -21,7 +21,7 @@ class ProjectService
         $query->withCount(['emails as viewed_emails_count' => function ($query) {
             $query->where('is_view', 1);
         }]);
-        $subdepartmentsQuery = SubDepartment::with("department");
+        $subdepartmentsQuery = SubDepartment::with("department")->active();
         if (auth()->user()->getRoleNames()[0] == "Sales Person") {
             $query->whereHas("customer", function ($query) {
                 $query->where("sales_partner_id", auth()->user()->id);

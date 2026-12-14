@@ -341,9 +341,10 @@ PROMPT;
      */
     private function domainGrounding(): string
     {
-        return Cache::remember('ai_tts_domain_grounding_v7', 1800, function () {
+        return Cache::remember('ai_tts_domain_grounding_v8', 1800, function () {
             $departments = $this->distinctColumn('departments', 'name');
-            $subDepartments = $this->distinctColumn('sub_departments', 'name');
+            // Switched-off lanes (the retired New Construction lanes) are not offered.
+            $subDepartments = $this->distinctColumn('sub_departments', 'name', activeOnly: true);
             $statuses = $this->distinctColumn('tasks', 'status');
             $financeOptions = $this->distinctColumn('finance_options', 'name');
             $adderTypes = $this->distinctColumn('adder_types', 'name');
@@ -362,6 +363,8 @@ PROMPT;
                 if ($subDepartments->isNotEmpty()) {
                     $lines[] = '- sub_departments.name values: '.$subDepartments->implode(', ').'.';
                 }
+
+                $lines[] = '- "New Construction" (also called ADU) is NOT a lane: it is a flag on the project, `projects.is_adu = 1`. Filter that column for New Construction / ADU questions; never look for a New Construction sub-department.';
 
                 $lines[] = '- When a question names a stage/lane (e.g. "Deal Review", "Permitting") without saying which table, match it against the lists above and filter whichever table actually contains that value. These lane names live in `departments` (join on `projects.department_id = departments.id`), NOT `sub_departments`, unless the value only appears in the sub-department list.';
                 $lines[] = '- To LIST or COUNT projects in a given lane/stage, filter the project\'s own `projects.department_id` → `departments.name` directly. Do NOT join `tasks` for this — a project has MANY tasks, so joining them produces DUPLICATE project rows. Only join `tasks` when you actually need a work status, and then use `SELECT DISTINCT` / `COUNT(DISTINCT projects.id)`.';
@@ -411,13 +414,17 @@ PROMPT;
      * Defensive: skips the soft-delete filter when the column is absent and returns
      * an empty collection on any error, so grounding never breaks SQL generation.
      */
-    private function distinctColumn(string $table, string $column): Collection
+    private function distinctColumn(string $table, string $column, bool $activeOnly = false): Collection
     {
         try {
             $query = DB::table($table);
 
             if (Schema::hasColumn($table, 'deleted_at')) {
                 $query->whereNull('deleted_at');
+            }
+
+            if ($activeOnly && Schema::hasColumn($table, 'is_active')) {
+                $query->where('is_active', true);
             }
 
             return $query->whereNotNull($column)->orderBy($column)->pluck($column)->filter()->unique()->values();

@@ -956,6 +956,47 @@ changing it.** Brain: `ProjectSiteLabelService`.
   "Guan" + label).
 - Covered by `ProjectSiteLabelTest`.
 
+## New Construction — a flag on the project, not a lane
+
+ADU and New Construction are the same thing, shown everywhere as **New
+Construction** (client, 2026-12-14). The column keeps its old name.
+
+- **The flag is `projects.is_adu`** (migration `2026_12_14_000002` copied each
+  customer's value - every live customer had one project). The customer and
+  intake forms keep the field where it was, write it to the project, and read
+  it from the project. `customers.is_adu` is still written (rollback) but never
+  read - drop it in a later release. A request without `adu` keeps the stored
+  value.
+- **The New Construction lanes are retired.** `sub_departments.is_active`
+  (`2026_12_14_000001`) switches a lane off: off the board
+  (`ProjectController::projectQuery`, `ProjectService`), out of every move list
+  (`scopeSelectableForMove` includes `active()`), never a starting lane. Not the
+  same as `show_in_move_list = 0` (a CLOSED lane: still on the board, can only
+  move back). The rows stay so Department Logs keep their names.
+- **New jobs start in `SubDepartment::firstOpenLane(1)`** (New Deals): active,
+  open to moves, lowest order, never New Construction. The intake form used to
+  look for an "ADU" lane that does not exist. Editing a customer no longer
+  re-picks the lane (it used to throw a project back to New Deals) - only a
+  project in a switched-off lane is moved.
+- The move bar no longer limits flagged projects to New Construction lanes.
+- Operations → Sub Departments marks a switched-off lane "Switched off" (row
+  greyed). The assistant's Text-to-SQL grounding lists active lanes only and
+  says New Construction = `projects.is_adu = 1` (cache key `_v8`).
+- Symbol: `nc-badge` beside the days on board + Zones cards, and a "New
+  Construction" chip in the project header.
+- **Live data:** run by hand once after deploying + migrating:
+  `php artisan projects:retire-new-construction-lanes --dry-run`, then without
+  `--dry-run`. Moves every project in a New Construction lane (and the task it
+  is in now, not older rows) to its department's `firstOpenLane`, logs it, then
+  sets the lane `is_active = 0`. Stops before writing if a department has no
+  open lane; flags are never changed (projects in the lane without the flag are
+  listed); safe to run twice. Back up `projects`, `tasks`, `sub_departments`
+  first. On 2026-12-14 live had 36 projects in 7 lanes; #1154 and #1237 were in
+  one without the flag; their customers (200, 287) were given the flag on live
+  on 2026-12-14 (client decision), so the migration copies it to both projects.
+- Covered by `RetireNewConstructionLanesTest`, plus cases in
+  `CustomerProjectWorkflowTest` and `IntakeFormWorkflowTest`.
+
 ## Customer phone format
 
 `customers.phone` is stored as `(123) 123-9090`. `App\Support\PhoneNumber` is the

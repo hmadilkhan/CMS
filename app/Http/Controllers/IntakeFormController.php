@@ -134,7 +134,8 @@ class IntakeFormController extends Controller
                 "inverter_qty" => $request->inverter_qty,
                 "module_value" => $request->module_qty,
                 "notes" => $request->notes,
-                "is_adu" => $request->adu,
+                // Kept in step for a rollback; the project's own flag is the one read.
+                "is_adu" => $this->newConstructionFlag($request),
                 "loan_id" => $request->loanId,
                 "sold_production_value" => $request->sold_production_value,
             ]);
@@ -174,13 +175,10 @@ class IntakeFormController extends Controller
                 }
             }
 
-            $subdepartment = SubDepartment::query();
-            if ($request->adu == 1) {
-                $subdepartment->where("name", "ADU");
-            } else {
-                $subdepartment->where("department_id", 1);
-            }
-            $subdepartment = $subdepartment->first();
+            // Deal Review's first open lane (New Deals). New Construction is a
+            // flag on the project, not a lane - this used to look for an "ADU"
+            // lane that does not exist, and failed for every New Construction job.
+            $subdepartment = SubDepartment::firstOpenLane(1);
 
             $avgPermitFee = DB::table('projects')
                 ->selectRaw('AVG(actual_permit_fee) as avg_permit_fee')
@@ -200,6 +198,7 @@ class IntakeFormController extends Controller
                 "customer_id" => $customer->id,
                 "project_name" => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
                 "site_label" => $siteLabel !== '' ? $siteLabel : null,
+                "is_adu" => $this->newConstructionFlag($request),
                 "department_id" => $departmentId,
                 "sub_department_id" => $subDepartmentId,
                 "description" => $request->notes,
@@ -297,6 +296,19 @@ class IntakeFormController extends Controller
         ]);
     }
 
+    /**
+     * The form's New Construction choice as the stored 0 / 1. A request without
+     * the field (not from the form) keeps the value on file.
+     */
+    protected function newConstructionFlag(Request $request, ?int $current = null): int
+    {
+        if (! $request->has('adu') && $current !== null) {
+            return $current;
+        }
+
+        return (int) $request->adu === 1 ? 1 : 0;
+    }
+
     public function update(Request $request, $id)
     {
         // A deleted finance option stays valid only for the customer who already has it.
@@ -336,7 +348,7 @@ class IntakeFormController extends Controller
                 "inverter_qty" => $request->inverter_qty,
                 "module_value" => $request->module_qty,
                 "notes" => $request->notes,
-                "is_adu" => $request->adu,
+                "is_adu" => $this->newConstructionFlag($request, (int) $customer->project?->is_adu),
                 "loan_id" => $request->loanId,
                 "sold_production_value" => $request->sold_production_value,
             ]);
@@ -344,6 +356,7 @@ class IntakeFormController extends Controller
             $customer->project->update([
                 "project_name" => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
                 "site_label" => $siteLabel !== '' ? $siteLabel : null,
+                "is_adu" => $this->newConstructionFlag($request, (int) $customer->project->is_adu),
             ]);
 
             if (!empty($request->uom)) {

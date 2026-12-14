@@ -424,6 +424,20 @@
         border-color: var(--solen-primary-border-stronger) !important;
     }
 
+    /* New Construction project (projects.is_adu) - shown beside the days. */
+    .zone-board .nc-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        margin-right: 0.3rem;
+        border-radius: 50%;
+        background: #E0EAFF;
+        color: #1E3A8A;
+        font-size: 13px;
+    }
+
     .zone-board .days-badge {
         background: rgba(245, 158, 11, 0.1);
         color: var(--solen-warm-text);

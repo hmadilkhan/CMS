@@ -238,10 +238,10 @@
                             </div>
 
                             <div class="col-sm-4 mt-4">
-                                <label for="adu" class="form-label">Is ADU?</label></br>
-                                <select class="form-select select2" aria-label="Default select ADU" id="adu"
+                                <label for="adu" class="form-label">New Construction?</label></br>
+                                <select class="form-select select2" aria-label="New Construction" id="adu"
                                     name="adu">
-                                    <option value="">Select ADU</option>
+                                    <option value="">Select</option>
                                     <option value="1" {{ old('adu') === '1' ? 'selected' : '' }}>Yes</option>
                                     <option value="0" {{ old('adu', '0') === '0' ? 'selected' : '' }}>No</option>
                                 </select>

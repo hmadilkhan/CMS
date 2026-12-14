@@ -65,6 +65,9 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center ms-2 flex-shrink-0">
+                        @if ($project->is_adu)
+                            <span class="nc-badge" title="New Construction" aria-label="New Construction"><i class="icofont-under-construction-alt"></i></span>
+                        @endif
                         @if ($ageInDays !== null)
                             <span class="days-badge">{{ $ageInDays }}<small>d</small></span>
                         @endif

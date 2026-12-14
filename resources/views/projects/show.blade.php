@@ -958,6 +958,12 @@
             color: #3B1A08;
         }
 
+        /* New Construction is a flag on the project (projects.is_adu), not a lane. */
+        .project-site-chip.is-new-construction {
+            background: #E0EAFF;
+            color: #1E3A8A;
+        }
+
         /* Opens the Monitoring Link entered in Installation; hidden until there is one. */
         .project-monitoring-btn {
             display: inline-flex;
@@ -2578,6 +2584,11 @@
                                         <span class="project-site-chip">{{ $project->site_label }}</span>
                                     @endif
                                     <span class="project-site-chip is-code">#{{ $project->code }}</span>
+                                    @if ($project->is_adu)
+                                        <span class="project-site-chip is-new-construction" title="New Construction project">
+                                            <i class="icofont-under-construction-alt"></i> New Construction
+                                        </span>
+                                    @endif
                                     <a id="projectMonitoringSite" class="project-monitoring-btn"
                                         href="{{ $project->monitoring_url ?? '#' }}" target="_blank"
                                         rel="noopener noreferrer"
@@ -2736,21 +2747,11 @@
                                         style="overflow: visible !important;">
                                         @foreach ($departments as $department)
                                             @php
-                                                if ($project->customer->is_adu == 0) {
-                                                    # code...
-                                                    $filtered_collection = $nextSubDepartments
-                                                        ->filter(function ($item) use ($department) {
-                                                            return $item->department_id == $department->id;
-                                                        })
-                                                        ->values();
-                                                } else {
-                                                    $filtered_collection = $nextSubDepartments
-                                                        ->filter(function ($item) use ($department) {
-                                                            return $item->department_id == $department->id &&
-                                                                $item->name == 'New Construction';
-                                                        })
-                                                        ->values();
-                                                }
+                                                $filtered_collection = $nextSubDepartments
+                                                    ->filter(function ($item) use ($department) {
+                                                        return $item->department_id == $department->id;
+                                                    })
+                                                    ->values();
                                                 $departmentProgressStatus = $department->comesBefore($project->department)
                                                     ? 'Completed'
                                                     : ($department->id == $project->department_id

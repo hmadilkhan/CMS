@@ -292,9 +292,9 @@
                             @enderror
                         </div>
                         <div class="col-sm-4">
-                            <label class="form-label premium-label">Is ADU?</label>
+                            <label class="form-label premium-label">New Construction?</label>
                             <select class="form-select select2 premium-input" id="adu" name="adu">
-                                <option value="">Select ADU</option>
+                                <option value="">Select</option>
                                 <option value="1">Yes</option>
                                 <option selected value="0">No</option>
                             </select>

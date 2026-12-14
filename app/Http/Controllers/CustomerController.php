@@ -180,25 +180,35 @@ class CustomerController extends Controller
         return [$inverterBaseCost, $moduleCost, $financeOption];
     }
 
+    /**
+     * The lane a new project starts in: Deal Review's first open lane (New
+     * Deals). New Construction is a flag on the project now, not a lane, so the
+     * choice no longer depends on it.
+     */
     protected function resolveInitialSubDepartment(Request $request): SubDepartment
     {
-        $query = SubDepartment::query();
-
-        if ((int) $request->adu === 1) {
-            $query->where('name', 'New Construction');
-        } else {
-            $query->where('department_id', 1);
-        }
-
-        $subDepartment = $query->first();
+        $subDepartment = SubDepartment::firstOpenLane(1);
 
         if (empty($subDepartment)) {
             throw ValidationException::withMessages([
-                'adu' => 'No starting subdepartment is configured for this ADU selection.',
+                'adu' => 'No starting lane is configured for Deal Review.',
             ]);
         }
 
         return $subDepartment;
+    }
+
+    /**
+     * The form's New Construction choice as the stored 0 / 1. A request without
+     * the field (not from the form) keeps the value on file.
+     */
+    protected function newConstructionFlag(Request $request, ?int $current = null): int
+    {
+        if (! $request->has('adu') && $current !== null) {
+            return $current;
+        }
+
+        return (int) $request->adu === 1 ? 1 : 0;
     }
 
     protected function holdBackAmount(Request $request, FinanceOption $financeOption): float
@@ -230,7 +240,8 @@ class CustomerController extends Controller
             'inverter_qty' => $request->inverter_qty,
             'module_value' => $request->module_qty,
             'notes' => $request->notes,
-            'is_adu' => $request->adu,
+            // Kept in step for a rollback; the project's own flag is the one read.
+            'is_adu' => $this->newConstructionFlag($request),
             'loan_id' => $request->loanId,
             'sold_production_value' => $request->sold_production_value,
             'preferred_language' => $request->preferred_language,
@@ -358,6 +369,7 @@ class CustomerController extends Controller
                 'customer_id' => $customer->id,
                 'project_name' => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
                 'site_label' => $siteLabel !== '' ? $siteLabel : null,
+                'is_adu' => $this->newConstructionFlag($request),
                 'department_id' => 1,
                 'sub_department_id' => $subdepartment->id,
                 'description' => $request->notes,
@@ -473,7 +485,7 @@ class CustomerController extends Controller
                 ]);
             }
 
-            $customer->update($this->customerData($request));
+            $customer->update(['is_adu' => $this->newConstructionFlag($request, (int) $project->is_adu)] + $this->customerData($request));
 
             $projectUpdate = [
                 'project_name' => ProjectSiteLabelService::projectName($request->first_name, $request->last_name, $siteLabel),
@@ -485,20 +497,33 @@ class CustomerController extends Controller
                 'overwrite_panel_price' => $request->overwrite_panel_price ?? 0,
             ];
 
-            // resolveInitialSubDepartment() always returns a STARTING (department 1)
-            // sub-department, so it may only be written while the project is still in
-            // that department. Writing it to a project that has already been moved
-            // forward silently produced a mismatched pair (e.g. department 3 with
-            // sub-department 1 "New Deals"), which hides the project from its lane.
-            if ((int) $project->department_id === (int) $subdepartment->department_id) {
+            $projectUpdate['is_adu'] = $this->newConstructionFlag($request, (int) $project->is_adu);
+
+            // Editing the customer no longer picks a lane: the ADU choice used to
+            // switch a Deal Review project between New Deals and the New
+            // Construction lane, and with the lanes retired it would only ever
+            // throw a project out of the lane it was put in (Sales Holds From
+            // Engineering back to New Deals). The one case still handled is a
+            // Deal Review project sitting in a switched-off lane: it goes to the
+            // first open lane, and so does the task it is in now - never the
+            // older task rows, which are its history.
+            $currentLane = SubDepartment::find($project->sub_department_id);
+            $laneChanged = (int) $project->department_id === (int) $subdepartment->department_id
+                && (! $currentLane || ! $currentLane->is_active);
+
+            if ($laneChanged) {
                 $projectUpdate['sub_department_id'] = $subdepartment->id;
             }
 
             $project->update($projectUpdate);
 
-            Task::where('project_id', $project->id)
-                ->where('department_id', 1)
-                ->update(['sub_department_id' => $subdepartment->id]);
+            if ($laneChanged) {
+                Task::where('project_id', $project->id)
+                    ->where('department_id', $project->department_id)
+                    ->orderByDesc('id')
+                    ->limit(1)
+                    ->update(['sub_department_id' => $subdepartment->id]);
+            }
 
             $this->syncCustomerAdders($customer, $request);
 

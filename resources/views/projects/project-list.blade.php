@@ -69,6 +69,20 @@
         font-weight: 600;
     }
 
+    /* New Construction project (projects.is_adu) - shown beside the days. */
+    .nc-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        margin-right: 0.35rem;
+        border-radius: 50%;
+        background: #E0EAFF;
+        color: #1E3A8A;
+        font-size: 15px;
+    }
+
     .project-header .icofont-email {
         color: var(--solen-primary-dark) !important;
     }
@@ -296,6 +310,9 @@
                                                 </div>
                                             </div>
                                             <div class="d-flex align-items-center ms-2 flex-shrink-0">
+                                                @if ($project->is_adu)
+                                                    <span class="nc-badge" title="New Construction" aria-label="New Construction"><i class="icofont-under-construction-alt"></i></span>
+                                                @endif
                                                 <span class="days-badge">
                                                     @if (empty($project->pto_approval_date))
                                                         {{ now()->diffInDays(Carbon\Carbon::parse($project->customer->sold_date)) }}
@@ -480,6 +497,9 @@
                                                     </div>
                                                 </div>
                                                 <div class="d-flex align-items-center ms-2 flex-shrink-0">
+                                                    @if ($project->is_adu)
+                                                        <span class="nc-badge" title="New Construction" aria-label="New Construction"><i class="icofont-under-construction-alt"></i></span>
+                                                    @endif
                                                     <span class="days-badge">
                                                         @if (empty($project->pto_approval_date))
                                                             {{ now()->diffInDays(Carbon\Carbon::parse($project->customer->sold_date)) }}
@@ -612,6 +632,9 @@
                                                         </div>
                                                     </div>
                                                     <div class="d-flex align-items-center ms-2 flex-shrink-0">
+                                                        @if ($project->is_adu)
+                                                            <span class="nc-badge" title="New Construction" aria-label="New Construction"><i class="icofont-under-construction-alt"></i></span>
+                                                        @endif
                                                         <span class="days-badge">
                                                             @if (empty($project->pto_approval_date))
                                                                 {{ now()->diffInDays(Carbon\Carbon::parse($project->customer->sold_date)) }}

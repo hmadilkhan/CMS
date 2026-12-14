@@ -211,6 +211,7 @@ trait DescribesReportFields
             'customer_finances.finance_option_id' => 'dropdown',
             'customer_finances.loan_term_id' => 'dropdown',
             'customer_finances.loan_apr_id' => 'dropdown',
+            'projects.is_adu' => 'dropdown',
             self::ADDER_TYPE_FIELD => 'dropdown',
         ];
 
@@ -226,6 +227,7 @@ trait DescribesReportFields
     public function getDropdownOptions($field)
     {
         return match ($field) {
+            'projects.is_adu' => [1 => 'Yes', 0 => 'No'],
             'projects.department_id' => Department::pluck('name', 'id')->toArray(),
             'departments.name' => Department::pluck('name', 'name')->toArray(),
             'projects.sub_department_id' => SubDepartment::orderBy('name')->pluck('name', 'id')->toArray(),

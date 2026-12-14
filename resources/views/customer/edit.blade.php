@@ -276,12 +276,12 @@
                             </div>
 
                             <div class="col-sm-4 mt-4">
-                                <label for="adu" class="form-label">Is ADU?</label></br>
-                                <select class="form-select select2" aria-label="Default select ADU" id="adu"
+                                <label for="adu" class="form-label">New Construction?</label></br>
+                                <select class="form-select select2" aria-label="New Construction" id="adu"
                                     name="adu">
-                                    <option value="">Select ADU</option>
-                                    <option @selected(old('adu', $customer->is_adu) == 1) value="1">Yes</option>
-                                    <option @selected(old('adu', $customer->is_adu) == 0) value="0">No</option>
+                                    <option value="">Select</option>
+                                    <option @selected(old('adu', $customer->project?->is_adu ?? $customer->is_adu) == 1) value="1">Yes</option>
+                                    <option @selected(old('adu', $customer->project?->is_adu ?? $customer->is_adu) == 0) value="0">No</option>
                                 </select>
                                 @error('adu')
                                     <div class="text-danger message mt-2">{{ $message }}</div>

@@ -252,4 +252,20 @@ class IntakeFormWorkflowTest extends TestCase
         $this->assertSame(0, Project::count());
         $this->assertSame(0, Task::count());
     }
+
+    public function test_a_new_construction_intake_job_starts_in_new_deals_with_the_flag_on_its_project(): void
+    {
+        $basics = $this->seedIntakeBasics();
+        // There is no "ADU" lane: the form used to look for one and fail.
+        SubDepartment::create(['department_id' => 1, 'name' => SubDepartment::NEW_CONSTRUCTION, 'order' => -1]);
+
+        $this->actingAs($basics['salesUser'])
+            ->post(route('intake-form.store'), [...$this->validPayload($basics), 'adu' => 1])
+            ->assertRedirect(route('intake-form.index'));
+
+        $project = Project::whereHas('customer', fn ($q) => $q->where('email', 'intake.customer@example.com'))->first();
+        $this->assertNotNull($project);
+        $this->assertSame($basics['dealSubDepartment']->id, $project->sub_department_id);
+        $this->assertSame(1, (int) $project->is_adu);
+    }
 }

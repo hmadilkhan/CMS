@@ -202,7 +202,7 @@ class OpenAiService
             '- AHJ = Authority Having Jurisdiction — local government body that approves permits',
             '- MPU = Main Panel Upgrade — electrical panel upgrade required before solar installation',
             '- COC = Certificate of Completion — final document packet mailed to customer after PTO',
-            '- ADU = Accessory Dwelling Unit — a secondary home unit on the same property',
+            '- ADU = Accessory Dwelling Unit — called New Construction in this CRM: a flag on the project (projects.is_adu), not a lane',
             '',
             '### Typical Solar Project Workflow (in order)',
             '1. Project Created → Customer sold, project record created',

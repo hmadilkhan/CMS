@@ -117,7 +117,7 @@ class ProjectController extends Controller
         try {
             DB::beginTransaction();
             $code = Project::orderBy('id', 'DESC')->first('code');
-            $subdepartment = SubDepartment::where('department_id', 1)->first();
+            $subdepartment = SubDepartment::firstOpenLane(1);
             // Built from the validated fields only: Project::$guarded is empty, so
             // creating from the raw request would let the caller set any column —
             // department, costs, anything — on the way in.
@@ -1517,7 +1517,8 @@ class ProjectController extends Controller
         if (! auth()->user()->hasRole('Super Admin') && ! $hasDepartmentNineAssigned) {
             $query->where('department_id', '!=', 9);
         }
-        $subdepartmentsQuery = SubDepartment::with('department');
+        // Switched-off lanes (the retired New Construction lanes) are not drawn.
+        $subdepartmentsQuery = SubDepartment::with('department')->active();
         if (in_array('Sales Manager', auth()->user()->getRoleNames()->toArray())) {
             $query->whereHas('customer', function ($q) {
                 return $q->where('sales_partner_id', auth()->user()->sales_partner_id);
