@@ -378,6 +378,7 @@ class ProjectController extends Controller
             'value' => $request->id,
             'ghostProjects' => $result['ghostProjects'],
             'financeOptions' => $financeOption,
+            'hiddenNewConstruction' => $result['hiddenNewConstruction'],
         ]);
     }
 
@@ -1508,6 +1509,9 @@ class ProjectController extends Controller
         }
     }
 
+    /** How many projects the last ghostProjects() call hid ("Hide New Construction"). */
+    private int $ghostHiddenNewConstruction = 0;
+
     public function projectQuery(Request $request)
     {
         $query = Project::with('customer', 'customer.salespartner', 'customer.finances', 'department', 'subdepartment', 'assignedPerson', 'assignedPerson.employee', 'task', 'notes', 'projectAcceptance');
@@ -1549,6 +1553,16 @@ class ProjectController extends Controller
             $subdepartmentsQuery->where('department_id', $request->id);
         }
         $this->applyProjectSearch($query, $request->search);
+
+        // "Hide New Construction" (remembered in the browser). Applied after
+        // the search, so a hidden project stays hidden when searched for too
+        // (client decision). The count of what it hid is shown by the box.
+        $hiddenNewConstruction = 0;
+
+        if (Project::hidesNewConstruction($request)) {
+            $hiddenNewConstruction = (clone $query)->where('projects.is_adu', 1)->count();
+            $query->withoutNewConstruction();
+        }
         if ($request->id == 'all') {
             $subdepartmentsQuery->groupBy('department_id');
         }
@@ -1563,6 +1577,8 @@ class ProjectController extends Controller
             'subdepartments' => $subdepartmentsQuery->orderBy('order', 'asc')->get(),
             'departments' => $departments,
             'ghostProjects' => $this->ghostProjects($request),
+            // Read after ghostProjects(), which sets it.
+            'hiddenNewConstruction' => $hiddenNewConstruction + $this->ghostHiddenNewConstruction,
         ];
     }
 
@@ -1662,6 +1678,17 @@ class ProjectController extends Controller
         // Same search box as every other lane - `customers` is already joined
         // above, so the customer fields are matched on that join.
         $this->applyProjectSearch($query, $request?->search, true);
+
+        // The board's "Hide New Construction" box - this lane is a query of
+        // its own, so it has to be filtered here too (as the search is).
+        $hidden = 0;
+
+        if (Project::hidesNewConstruction($request)) {
+            $hidden = (clone $query)->where('projects.is_adu', 1)->count();
+            $query->withoutNewConstruction();
+        }
+
+        $this->ghostHiddenNewConstruction = $hidden;
 
         return $query->get();
         // Fetch all tasks for those projects that match your conditions

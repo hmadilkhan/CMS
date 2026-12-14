@@ -764,4 +764,26 @@ class CustomerProjectWorkflowTest extends TestCase
             ->assertOk()
             ->assertDontSee('guestLinksModal', false);
     }
+
+    public function test_the_board_fragment_hides_new_construction_and_reports_the_count(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        $payload = $this->validCustomerPayload($basics);
+
+        $this->actingAs($admin)->post(route('customers.store'), [...$payload, 'first_name' => 'Plainjob', 'adu' => 0]);
+        $this->actingAs($admin)->post(route('customers.store'), [...$payload, 'first_name' => 'Builderjob', 'email' => 'builder.job@example.com', 'adu' => 1]);
+        $this->assertSame(1, Project::where('is_adu', 1)->count());
+
+        $admin->syncRoles([Role::firstOrCreate(['name' => 'Super Admin'])]);
+        $admin = $admin->fresh();
+
+        $this->actingAs($admin)->post(route('projects.list'), ['id' => $basics['department']->id])
+            ->assertOk()->assertSee('Plainjob')->assertSee('Builderjob')
+            ->assertSee('id="projectListHiddenNc" data-count="0"', false);
+
+        $this->actingAs($admin)->post(route('projects.list'), ['id' => $basics['department']->id, 'hide_nc' => 1])
+            ->assertOk()->assertSee('Plainjob')->assertDontSee('Builderjob')
+            ->assertSee('id="projectListHiddenNc" data-count="1"', false);
+    }
 }

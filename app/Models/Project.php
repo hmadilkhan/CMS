@@ -233,6 +233,22 @@ class Project extends Model
     }
 
     /**
+     * The boards' "Hide New Construction" checkbox (client, 2026-12-14): leaves
+     * out the projects flagged New Construction (projects.is_adu). A view
+     * filter only - nothing else reads it.
+     */
+    public function scopeWithoutNewConstruction($query)
+    {
+        return $query->where('projects.is_adu', 0);
+    }
+
+    /** True when a board request asked to hide New Construction projects. */
+    public static function hidesNewConstruction(?\Illuminate\Http\Request $request): bool
+    {
+        return (bool) $request?->boolean('hide_nc');
+    }
+
+    /**
      * Projects whose deal's finance option may be on the Zones board - every
      * project except one whose option has "Show in Zones" = No (Cash). A
      * project with no finance option stays on. A deleted (retired) option

@@ -10,6 +10,36 @@
     // Declared before the first call below: projectList() writes to it.
     let currentDepartment = "{{ $selectedDepartment }}";
 
+    // "Hide New Construction": remembered per board in this browser. Read before
+    // the first load so the board opens the way it was left. Hidden projects
+    // stay hidden from the search too (client decision).
+    const HIDE_NC_KEYS = { board: "crm.board.hideNewConstruction", zones: "crm.zones.hideNewConstruction" };
+
+    function readHideNc(board) {
+        try {
+            return window.localStorage.getItem(HIDE_NC_KEYS[board]) === "1";
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function saveHideNc(board, value) {
+        try {
+            window.localStorage.setItem(HIDE_NC_KEYS[board], value ? "1" : "0");
+        } catch (e) {}
+    }
+
+    function showHiddenNcCount(target, count, hiding) {
+        $(target).text(hiding && count > 0 ? "(" + count + " hidden)" : "");
+    }
+
+    $("#hideNewConstruction").prop("checked", readHideNc("board"));
+
+    $("#hideNewConstruction").on("change", function() {
+        saveHideNc("board", this.checked);
+        projectList();
+    });
+
     // A Funding-Manager-only user has no Operational tab, so nothing to load.
     @unless (auth()->user()->isZoneOnlyUser())
     projectList("{{$selectedDepartment}}");
@@ -23,10 +53,11 @@
         $.ajax({
             method: "POST",
             url: "{{ route('projects.list') }}",
-            data : {"_token": "{{ csrf_token() }}",id:currentDepartment,search:search},
+            data : {"_token": "{{ csrf_token() }}",id:currentDepartment,search:search,hide_nc:$("#hideNewConstruction").is(":checked") ? 1 : 0},
             success: function(response) {
                 $('#projectlist').empty();
                 $('#projectlist').append(response);
+                showHiddenNcCount("#hideNewConstructionCount", parseInt($("#projectListHiddenNc").data("count"), 10) || 0, $("#hideNewConstruction").is(":checked"));
             },
             error: function(error) {
                 console.log(error.responseJSON.message);
@@ -131,7 +162,7 @@
     // The fragment is replaced on every fetch, so the filters live out here
     // rather than being read back off the markup.
     // `box` is the slug of the open box (Pre NTP, Archived), "" for the columns.
-    const zoneBoard = { search: "", department: "all", finance: "all", box: "" };
+    const zoneBoard = { search: "", department: "all", finance: "all", box: "", hideNc: readHideNc("zones") };
 
     function loadZoneBoard(keepSearchFocus) {
         const container = $("#zoneBoardContainer");
@@ -150,6 +181,7 @@
                 department: zoneBoard.department,
                 finance: zoneBoard.finance,
                 box: zoneBoard.box,
+                hide_nc: zoneBoard.hideNc ? 1 : 0,
             },
             success: function(response) {
                 container.html(response);
@@ -201,6 +233,12 @@
         zoneBoardSearchTimer = setTimeout(function() {
             loadZoneBoard(true);
         }, 300);
+    });
+
+    $(document).on("change", "#zoneBoardHideNc", function() {
+        zoneBoard.hideNc = this.checked;
+        saveHideNc("zones", this.checked);
+        loadZoneBoard();
     });
 
     $(document).on("change", "#zoneBoardFinance", function() {

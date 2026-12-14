@@ -62,6 +62,11 @@ class ZoneController extends Controller
             'search' => (string) $request->input('search', ''),
             'boxes' => $boxes,
             'boxCounts' => $this->boxCounts($boxes, $request),
+            'hideNewConstruction' => Project::hidesNewConstruction($request),
+            // What the box left out of the lanes on screen, for the count beside it.
+            'hiddenNewConstruction' => Project::hidesNewConstruction($request)
+                ? $this->filteredProjects($lanes->pluck('id')->all(), $request, applyHideNc: false)->where('projects.is_adu', 1)->count()
+                : 0,
             'openBox' => $openBox,
             'movableZones' => $this->zones->movableZones(),
         ]);
@@ -384,7 +389,7 @@ class ZoneController extends Controller
      * a badge always counts what its box shows when opened: searching "Shu"
      * badges Pre NTP with 1 when that is where the project sits.
      */
-    private function filteredProjects(array $zoneIds, Request $request)
+    private function filteredProjects(array $zoneIds, Request $request, bool $applyHideNc = true)
     {
         $search = trim((string) $request->input('search', ''));
         $department = $request->input('department', 'all');
@@ -404,6 +409,9 @@ class ZoneController extends Controller
             ->when(ctype_digit($finance), function ($query) use ($finance) {
                 $query->whereHas('customer.finances', fn ($finances) => $finances->where('finance_option_id', (int) $finance));
             })
+            // "Hide New Construction" (remembered in the browser); hides from
+            // the search too, and from the Pre NTP / Archived counts.
+            ->when($applyHideNc && Project::hidesNewConstruction($request), fn ($query) => $query->withoutNewConstruction())
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($inner) use ($search) {
                     $inner->where('projects.project_name', 'like', '%'.$search.'%')

@@ -984,6 +984,16 @@ Construction** (client, 2026-12-14). The column keeps its old name.
   says New Construction = `projects.is_adu = 1` (cache key `_v8`).
 - Symbol: `nc-badge` beside the days on board + Zones cards, and a "New
   Construction" chip in the project header.
+- **Hide New Construction** checkbox (client, 2026-12-14) on the projects
+  board (beside the search) and the Zones board (under its toolbar). It sends
+  `hide_nc=1`; `Project::scopeWithoutNewConstruction()` is applied in
+  `ProjectController::projectQuery`, **`ghostProjects()`** (the Pre-Inspection
+  lane is a query of its own) and `ZoneController::filteredProjects` (lanes, the
+  Pre NTP / Archived box counts and the open box). Hidden projects stay hidden
+  from the search too (client decision). Remembered per board in the browser
+  (`localStorage` keys `crm.board.hideNewConstruction` /
+  `crm.zones.hideNewConstruction`), default off; beside it, "(N hidden)".
+  Covered by `HideNewConstructionTest` + a case in `CustomerProjectWorkflowTest`.
 - **Live data:** run by hand once after deploying + migrating:
   `php artisan projects:retire-new-construction-lanes --dry-run`, then without
   `--dry-run`. Moves every project in a New Construction lane (and the task it

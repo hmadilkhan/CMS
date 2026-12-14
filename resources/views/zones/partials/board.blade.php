@@ -15,6 +15,33 @@
         margin-bottom: 1.5rem;
     }
 
+    .zone-board-options {
+        display: flex;
+        justify-content: center;
+        margin: -0.75rem 0 1.25rem;
+    }
+
+    .zone-hide-nc {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin: 0;
+        font-weight: 600;
+        color: #3B1A08;
+        cursor: pointer;
+    }
+
+    .zone-hide-nc input {
+        width: 1.1rem;
+        height: 1.1rem;
+        cursor: pointer;
+    }
+
+    .zone-hide-nc-count {
+        font-weight: 500;
+        color: #8A7465;
+    }
+
     /* Fills its track: the board is a full-width workspace, so the field is not
        held back to the narrow width the Operational tab's box uses. */
     .zone-board-search {
@@ -552,6 +579,17 @@
             @endif
         @endforeach
     </div>
+</div>
+
+{{-- "Hide New Construction" - remembered in this browser (projects/scripts.blade.php). --}}
+<div class="zone-board-options">
+    <label class="zone-hide-nc" for="zoneBoardHideNc" title="Leave New Construction projects out of the lanes, the search and the box counts">
+        <input type="checkbox" id="zoneBoardHideNc" @checked($hideNewConstruction)>
+        <i class="icofont-under-construction-alt"></i> Hide New Construction
+        @if ($hideNewConstruction && $hiddenNewConstruction > 0)
+            <span class="zone-hide-nc-count">({{ $hiddenNewConstruction }} hidden)</span>
+        @endif
+    </label>
 </div>
 
 {{-- Department filter, across the full width like the project page's own

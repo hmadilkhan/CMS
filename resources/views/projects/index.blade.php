@@ -106,7 +106,34 @@
         .project-filter-row {
             display: flex;
             justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px 18px;
             margin-bottom: 22px;
+        }
+
+        /* "Hide New Construction" - shared by the Operational and Zones boards;
+           each remembers its own choice in the browser (localStorage). */
+        .hide-nc-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            margin: 0;
+            font-weight: 600;
+            color: #3B1A08;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .hide-nc-toggle input {
+            width: 1.1rem;
+            height: 1.1rem;
+            cursor: pointer;
+        }
+
+        .hide-nc-toggle .hide-nc-count {
+            font-weight: 500;
+            color: #8A7465;
         }
 
         /* Operational | Zones - the two workspaces this page holds. */
@@ -281,6 +308,11 @@
                                     <input type="text" class="form-control search-input" id="search"
                                         placeholder="Search by project, email, phone, or address" />
                                 </div>
+                                <label class="hide-nc-toggle" for="hideNewConstruction" title="Leave New Construction projects out of the lanes and the search">
+                                    <input type="checkbox" id="hideNewConstruction">
+                                    <i class="icofont-under-construction-alt"></i> Hide New Construction
+                                    <span class="hide-nc-count" id="hideNewConstructionCount"></span>
+                                </label>
                             </div>
                             <div class="premium-lock-card department-tabs-card">
                                 <div class="d-flex project-tab flex-wrap justify-content-center">

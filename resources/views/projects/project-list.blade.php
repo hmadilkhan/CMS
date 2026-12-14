@@ -1,3 +1,5 @@
+{{-- How many projects "Hide New Construction" left out; read by projectList() for the count beside the box. --}}
+<span id="projectListHiddenNc" data-count="{{ (int) ($hiddenNewConstruction ?? 0) }}" hidden></span>
 <style>
     .project-list-zoom-shell {
         width: 111.111%;
