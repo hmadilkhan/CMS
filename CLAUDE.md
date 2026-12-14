@@ -997,6 +997,19 @@ Construction** (client, 2026-12-14). The column keeps its old name.
 - Covered by `RetireNewConstructionLanesTest`, plus cases in
   `CustomerProjectWorkflowTest` and `IntakeFormWorkflowTest`.
 
+## Guest links — read-only project access without a user
+
+An outside sub-contractor gets a link (`/guest/project/{token}`) to ONE
+project's department notes, fields and files, read-only, no login. **Read
+`docs/guest-links.md` before changing it.** Brain: `ProjectGuestLinkService`
+(what is shown, `FIELDS` / `NEVER_SHOWN`), guest side `GuestProjectController`
+(plain HTML, GET only, every failure a 404), staff side
+`ProjectGuestLinkController` + `projects/partial/guest-links-modal` (permission
+`Project Guest Links`). Files are streamed per link + project, never by their
+public URL. A new department field is hidden from guests until added to
+`FIELDS`; never add money or customer contact fields there. Covered by
+`ProjectGuestLinkTest`.
+
 ## Customer phone format
 
 `customers.phone` is stored as `(123) 123-9090`. `App\Support\PhoneNumber` is the

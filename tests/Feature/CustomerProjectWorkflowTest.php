@@ -740,4 +740,28 @@ class CustomerProjectWorkflowTest extends TestCase
             ->assertOk()
             ->assertDontSee('project-site-chip is-new-construction', false);
     }
+
+    public function test_the_project_page_offers_guest_links_to_permitted_users(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'Project Guest Links', 'guard_name' => 'web']);
+
+        $this->actingAs($admin)->post(route('customers.store'), $this->validCustomerPayload($basics));
+        $project = Project::latest('id')->first();
+        $link = app(\App\Services\ProjectGuestLinkService::class)->create($project, $admin, 'Roof Crew', 30);
+
+        $this->actingAs($admin)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertSee('data-bs-target="#guestLinksModal"', false)
+            ->assertSee('Roof Crew')
+            ->assertSee(route('guest.project', $link->token()), false);
+
+        // A user without the permission gets neither the button nor the window.
+        $partner = $basics['salesUser'];
+        $project->update(['sales_partner_user_id' => $partner->id]);
+        $this->actingAs($partner)->get(route('projects.show', $project))
+            ->assertOk()
+            ->assertDontSee('guestLinksModal', false);
+    }
 }

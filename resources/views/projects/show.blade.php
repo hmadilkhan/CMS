@@ -2595,6 +2595,11 @@
                                         @if (!$project->monitoring_url) hidden @endif>
                                         <i class="icofont-dashboard-web"></i> Monitoring Site
                                     </a>
+                                    @can('Project Guest Links')
+                                        <button type="button" class="project-monitoring-btn" data-bs-toggle="modal" data-bs-target="#guestLinksModal" title="Share a read-only link to this project">
+                                            <i class="icofont-share"></i> Guest Link
+                                        </button>
+                                    @endcan
                                 </h3>
                                 @if ($customerAddress)
                                     <p class="project-customer-address">{{ $customerAddress }}</p>
@@ -4331,6 +4336,10 @@
         </div>
     </div>
 </div>
+
+@can('Project Guest Links')
+    @include('projects.partial.guest-links-modal')
+@endcan
 
 {{-- ZONE MOVE MODAL - driven by the [data-zone-move] buttons in the Zones tab. --}}
 @can('View Zones')

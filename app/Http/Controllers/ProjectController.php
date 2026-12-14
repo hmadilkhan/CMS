@@ -274,6 +274,10 @@ class ProjectController extends Controller
             // Opened from a mention link (?mention=<id>): what it lends, or that it expired.
             'mentionLinkNotice' => app(\App\Services\MentionLaneEditService::class)
                 ->noticeFor($request->query('mention'), $request->user(), $project->id),
+            // Guest links of this project, for the Share guest link window.
+            'guestLinks' => $request->user()?->can('Project Guest Links')
+                ? \App\Models\ProjectGuestLink::with('creator:id,name')->where('project_id', $project->id)->latest('id')->get()
+                : collect(),
             // The paperwork chases still open, shown under the move bar.
             'openFollowUps' => app(DocumentFollowUpService::class)->openFollowUpsFor($project),
             // Zones section. Every zone gets a tab - the ones the project has

@@ -85,6 +85,29 @@ return [
             .'<p>If anything here looks incorrect, please reply to this email or reach out to the project team.</p>',
     ],
 
+    'project_guest_link' => [
+        'name' => 'Project Guest Link',
+        'group' => 'Projects',
+        'description' => 'Sent from a project page to an outside sub-contractor (no CRM user) with a read-only link to that project\'s notes, fields and files.',
+        // No records: the recipient is outside the company, so record tags
+        // (customer phone, ...) must not be available to this email.
+        'records' => [],
+        'placeholders' => [
+            'guest_name' => 'Name entered for the guest ("there" when none was entered)',
+            'sender_name' => 'Name of the user who sent the link',
+            'project_name' => 'Project name',
+            'project_code' => 'Project code, e.g. 1001',
+            'guest_link_url' => 'The guest link',
+            'expires_on' => 'Date the link stops working, or "no expiry date"',
+        ],
+        'subject' => 'Project access: {project_name} (#{project_code})',
+        'body' => '<p>Hello {guest_name},</p>'
+            .'<p>{sender_name} has shared project <strong>{project_name}</strong> (#{project_code}) with you. '
+            .'The link below shows the project\'s notes, details and files. It is read-only and needs no login.</p>'
+            .'<p><a href="{guest_link_url}">Open the project</a></p>'
+            .'<p>The link works until {expires_on}. Please do not forward it.</p>',
+    ],
+
     'ntp_submittal_ready' => [
         'per_user' => true,
         'name' => 'Project Ready for NTP Submittal',

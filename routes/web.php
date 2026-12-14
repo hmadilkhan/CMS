@@ -73,7 +73,21 @@ Route::get('check-website-project/{code}/{email}', [App\Http\Controllers\Project
 Route::get('/track-your-project/{project_id}', [App\Http\Controllers\ProjectController::class, 'trackYourProject']);
 Route::post('show-website-emails', [App\Http\Controllers\ImapController::class, 'showEmails'])->name("show.website.emails");
 
+// Guest links: one project's activity, read-only, for someone without a CRM
+// user (an outside sub-contractor). No login; the token is the key. GET only.
+Route::middleware('throttle:60,1')->group(function () {
+    Route::get('/guest/project/{token}', [App\Http\Controllers\GuestProjectController::class, 'show'])->name('guest.project');
+    Route::get('/guest/project/{token}/file/{file}', [App\Http\Controllers\GuestProjectController::class, 'file'])->whereNumber('file')->name('guest.project.file');
+});
+
 Route::middleware('auth')->group(function () {
+    // Guest links (staff side): make, email, revoke.
+    Route::middleware('can:Project Guest Links')->group(function () {
+        Route::post('/projects/{project}/guest-links', [App\Http\Controllers\ProjectGuestLinkController::class, 'store'])->name('projects.guest-links.store');
+        Route::post('/guest-links/{link}/send', [App\Http\Controllers\ProjectGuestLinkController::class, 'send'])->name('projects.guest-links.send');
+        Route::post('/guest-links/{link}/revoke', [App\Http\Controllers\ProjectGuestLinkController::class, 'revoke'])->name('projects.guest-links.revoke');
+    });
+
     Route::middleware(['can:SolenAssist', 'throttle:ai_chat'])->group(function () {
         Route::get('/ai-chat', [AiChatController::class, 'index'])->name('ai-chat.index');
         Route::post('/ai-chat/send', [AiChatController::class, 'send'])->middleware('ai.daily.limit')->name('ai-chat.send');
