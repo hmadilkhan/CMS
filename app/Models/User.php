@@ -123,6 +123,17 @@ class User extends Authenticatable
             && $roles->first() === config('zones.role', 'Funding Manager');
     }
 
+    /**
+     * May change who a project is assigned to and its card note - from the
+     * project page's "Assigned:" control or from a card on the projects board.
+     * The same three roles the project page has always shown the control to;
+     * the server checks it too, since the board puts it one click away.
+     */
+    public function canAssignProjects(): bool
+    {
+        return $this->hasAnyRole(['Super Admin', 'Admin', 'Manager']);
+    }
+
     /** Holds the Funding Manager role, on its own or beside others. */
     public function isFundingManager(): bool
     {

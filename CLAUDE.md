@@ -742,6 +742,39 @@ Two consequences, both of which were bugs and are now fixed — keep them that w
 
 Covered by `tests/Feature/ProjectListSearchTest.php`.
 
+### Dragging cards, and the card popup (2026-12-15, client request)
+
+On both boards a card can be dragged (mouse only - `pointer: fine`; phones keep
+tap-to-open) and its **Assigned To** row clicked. Both open ONE popup per board:
+"Save & Move" after a drop, "Save" from the row. Client may still ask to remove
+it - it is additive, nothing else changed shape.
+
+- **Projects board** (`projects/partial/board-card-modal`, card data from
+  `board-card-attrs`, row from `board-card-assignee`, lists from
+  `#boardCardContext`): drag only between lanes of the open department tab -
+  never in "All", never into or out of the ghost lane (21) or a closed lane.
+  The drop sends `moveProject` with `with_assignment` + `employee` /
+  `assign_notes` / `follow_up*`: the assignee and note go on the new lane's task
+  itself (one stint), validated BEFORE any write, so a refused move saves
+  nothing and a refused assignment moves nothing (`boardAssignmentFrom`;
+  same-department moves only). The row's "Save" is `projects.assign`.
+  Changing the assignment needs `User::canAssignProjects()` (Super Admin /
+  Admin / Manager) - now checked on the server in both endpoints, which it
+  was not before; other users drag with a plain "Move" and see it read-only.
+  The assignee must be on `getEmployees($department)` (the project page's
+  list) unless unchanged. A changed person gets the usual assignment email.
+- **Zones board** (`zones/partials/board-card-modal`): drag only between the
+  NTP / M1 / M2 columns, never inside a Pre NTP / Archived box (client choice:
+  those stay on the Move Zone button). The drop always goes through the popup
+  (a zone move can raise finance milestones). `zones.move` takes the same
+  optional `with_assignment` + `employee_id` / `card_note` / `follow_up*` and
+  writes move + zone assignment in one transaction, the assignment recorded
+  against the NEW zone. The "Move Reason" box is the move's history note, not
+  the card note.
+- Both popups have a separate **Follow-up Note**; empty = the card note, as before.
+
+Covered by `ProjectMovementWorkflowTest` and `ZoneAssignmentTest`.
+
 ## Department Logs — how long a project spent in a lane
 
 A `tasks` row is one **stint**: the project entered that department at

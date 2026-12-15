@@ -294,4 +294,127 @@ class ZoneAssignmentTest extends TestCase
             ->assertSee('Funding side note')
             ->assertDontSee('Operations card note');
     }
+    private function zoneId(string $slug): int
+    {
+        return (int) \App\Models\Zone::where('slug', $slug)->value('id');
+    }
+
+    public function test_a_card_dragged_to_another_zone_saves_the_popup_assignment_with_the_move(): void
+    {
+        $project = $this->enrolledProject($this->operationsEmployee());
+        $manager = $this->fundingManager();
+        $colleague = $this->fundingManager();
+        $ntp = $this->zoneId('ntp');
+
+        $this->actingAs($manager)
+            ->postJson(route('zones.move'), [
+                'project_id' => $project->id,
+                'zone_id' => $ntp,
+                'note' => 'Permit approved',
+                'with_assignment' => 1,
+                'employee_id' => $colleague->employee->id,
+                'card_note' => 'Submit NTP package',
+                'follow_up' => 1,
+                'follow_up_date' => '2026-12-20',
+                'follow_up_note' => 'Check lender portal',
+            ])
+            ->assertOk();
+
+        $this->assertSame($ntp, (int) $project->refresh()->zone_id);
+
+        // Recorded against the zone the project moved INTO.
+        $this->assertDatabaseHas('project_zone_assignments', [
+            'project_id' => $project->id,
+            'zone_id' => $ntp,
+            'employee_id' => $colleague->employee->id,
+            'note' => 'Submit NTP package',
+        ]);
+
+        $followUp = ProjectFollowUp::where('project_id', $project->id)->where('status', 'Pending')->sole();
+        $this->assertSame('Check lender portal', $followUp->notes, 'The follow-up keeps its own note.');
+        $this->assertSame($colleague->employee->id, (int) $followUp->employee_id);
+        $this->assertSame($ntp, (int) $followUp->zone_id);
+
+        // Operations is untouched.
+        $this->assertSame('Operations card note', $project->notes->assign_to_notes);
+    }
+
+    public function test_a_refused_zone_assignment_does_not_move_the_project(): void
+    {
+        $operations = $this->operationsEmployee();
+        $project = $this->enrolledProject($operations);
+        $manager = $this->fundingManager();
+        $zoneBefore = $project->zone_id;
+
+        $this->actingAs($manager)
+            ->postJson(route('zones.move'), [
+                'project_id' => $project->id,
+                'zone_id' => $this->zoneId('ntp'),
+                'with_assignment' => 1,
+                // An Operations employee is not a Funding Manager.
+                'employee_id' => $operations->id,
+                'card_note' => 'Should not be saved',
+            ])
+            ->assertStatus(422);
+
+        $this->assertSame($zoneBefore, $project->refresh()->zone_id);
+        $this->assertSame(0, ProjectZoneAssignment::where('project_id', $project->id)->count());
+    }
+
+    public function test_a_zone_move_without_an_assignment_changes_no_assignment(): void
+    {
+        $project = $this->enrolledProject($this->operationsEmployee());
+        $manager = $this->fundingManager();
+
+        $this->actingAs($manager)
+            ->postJson(route('zones.move'), [
+                'project_id' => $project->id,
+                'zone_id' => $this->zoneId('ntp'),
+                'note' => 'Just the move',
+            ])
+            ->assertOk();
+
+        $this->assertSame($this->zoneId('ntp'), (int) $project->refresh()->zone_id);
+        $this->assertSame(0, ProjectZoneAssignment::where('project_id', $project->id)->count());
+    }
+
+    public function test_the_assign_popup_can_give_the_follow_up_its_own_note(): void
+    {
+        $project = $this->enrolledProject($this->operationsEmployee());
+        $manager = $this->fundingManager();
+
+        $this->actingAs($manager)
+            ->postJson(route('zones.assign'), [
+                'project_id' => $project->id,
+                'employee_id' => $manager->employee->id,
+                'note' => 'Card note',
+                'follow_up' => 1,
+                'follow_up_date' => '2026-12-20',
+                'follow_up_note' => 'Follow-up note',
+            ])
+            ->assertOk();
+
+        $this->assertSame('Card note', $project->zoneAssignment->note);
+        $this->assertSame('Follow-up note', ProjectFollowUp::where('project_id', $project->id)->sole()->notes);
+    }
+
+    public function test_board_cards_can_be_dragged_between_columns_but_not_inside_a_box(): void
+    {
+        $project = $this->enrolledProject($this->operationsEmployee());
+        $manager = $this->fundingManager();
+
+        // Inside the Pre NTP box: the card opens its popup but is not draggable.
+        $this->actingAs($manager)->get(route('zones.board', ['box' => 'pre_ntp']))
+            ->assertOk()
+            ->assertSee('data-zone-card', false)
+            ->assertSee('data-zone-assign', false)
+            ->assertDontSee('draggable="true"', false);
+
+        app(ZoneService::class)->move($project, $this->zoneId('ntp'));
+
+        $this->actingAs($manager)->get(route('zones.board'))
+            ->assertOk()
+            ->assertSee('draggable="true"', false)
+            ->assertSee('data-zone-lane', false);
+    }
 }

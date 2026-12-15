@@ -1,5 +1,7 @@
 {{-- How many projects "Hide New Construction" left out; read by projectList() for the count beside the box. --}}
 <span id="projectListHiddenNc" data-count="{{ (int) ($hiddenNewConstruction ?? 0) }}" hidden></span>
+{{-- Read by the card popup (projects/partial/board-card-modal): who may be assigned, per department. --}}
+<script type="application/json" id="boardCardContext">{!! json_encode(['canAssign' => $canAssignCards, 'assignees' => $boardAssignees], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 <style>
     .project-list-zoom-shell {
         width: 111.111%;
@@ -297,7 +299,8 @@
                             @endphp
                             <a href="{{ url('projects/' . $project->id) }}"
                                 class="col-xxxl-3 col-xxl-3 col-xl-4 col-lg-4 col-md-6 col-sm-12 project-link"
-                                style="cursor:pointer; min-width: 320px; max-width: 380px; padding: 0.5rem;">
+                                style="cursor:pointer; min-width: 320px; max-width: 380px; padding: 0.5rem;"
+                                @include('projects.partial.board-card-attrs', ['project' => $project, 'draggable' => false])>
                                 <div class="card project-card border-0">
                                     <div class="project-header">
                                         <div class="d-flex align-items-center justify-content-between">
@@ -353,12 +356,7 @@
                                             <span
                                                 class="badge bg-danger text-truncate ms-2">{{ $project->assignedPerson[0]->status }}</span>
                                         </div>
-                                        <div class="info-row d-flex justify-content-between align-items-center">
-                                            <span class="info-label"><i class="icofont-group-students me-2"></i>Assigned
-                                                To</span>
-                                            <span
-                                                class="info-value text-truncate ms-2">{{ $project->assignedPerson[0]->employee->name }}</span>
-                                        </div>
+                                        @include('projects.partial.board-card-assignee', ['project' => $project])
                                         <div class="info-row d-flex justify-content-between align-items-center">
                                             <span class="info-label"><i
                                                     class="icofont-check-circled me-2"></i>Acceptance</span>
@@ -420,6 +418,9 @@
                             })
                             ->count()
                         : count($collections);
+                // Cards leave and enter only open lanes: not the ghost lane,
+                // not a closed one (a parked project only ever moves back).
+                $canDragLane = $canDragCards && $subdepartment->id != 21 && ! $subdepartment->isClosedForMovement();
             @endphp
             <div class="container-fluid py-2">
                 <div class="department-header d-flex justify-content-center align-items-center position-relative">
@@ -453,8 +454,16 @@
                         </select>
                     @endif
                 </div>
+                {{-- A drop target for cards dragged from another lane of this
+                     department - never the Pre-Inspection (ghost) lane, which no
+                     project sits in, nor a closed lane (system-filled only). --}}
                 <div class="d-flex flex-row flex-nowrap overflow-auto subdept-{{ $subdepartment->id }}"
-                    style="padding: 0.5rem 0; margin-top: -0.5rem;">
+                    style="padding: 0.5rem 0; margin-top: -0.5rem;"
+                    data-board-lane
+                    data-lane-id="{{ $subdepartment->id }}"
+                    data-lane-name="{{ $subdepartment->name }}"
+                    data-department-id="{{ $subdepartment->department_id }}"
+                    data-droppable="{{ $canDragLane ? '1' : '0' }}">
                     <div class="no-results-message" id="no-results-{{ $subdepartment->id }}">
                         <i class="icofont-search-document"></i>
                         <h5>No Projects Found</h5>
@@ -484,7 +493,8 @@
                                     style="cursor:pointer; min-width: 320px; max-width: 380px; padding: 0.5rem;"
                                     data-submitted="{{ $project->permitting_submittion_date ? 'yes' : 'no' }}"
                                     data-pto-submitted="{{ $project->pto_submission_date ? 'yes' : 'no' }}"
-                                    data-finance-option="{{ $project->customer->finances->finance_option_id ?? '' }}">
+                                    data-finance-option="{{ $project->customer->finances->finance_option_id ?? '' }}"
+                                    @include('projects.partial.board-card-attrs', ['project' => $project, 'draggable' => $canDragLane])>
                                     <div class="card project-card border-0">
                                         <div class="project-header">
                                             <div class="d-flex align-items-center justify-content-between">
@@ -542,13 +552,7 @@
                                                 <span
                                                     class="badge bg-danger text-truncate ms-2">{{ $project->assignedPerson[0]->status }}</span>
                                             </div>
-                                            <div class="info-row d-flex justify-content-between align-items-center">
-                                                <span class="info-label"><i
-                                                        class="icofont-group-students me-2"></i>Assigned
-                                                    To</span>
-                                                <span
-                                                    class="info-value text-truncate ms-2">{{ $project->assignedPerson[0]->employee->name }}</span>
-                                            </div>
+                                            @include('projects.partial.board-card-assignee', ['project' => $project])
                                             <div class="info-row d-flex justify-content-between align-items-center">
                                                 <span class="info-label"><i
                                                         class="icofont-check-circled me-2"></i>Acceptance</span>
@@ -736,75 +740,7 @@
         @endforeach
     @endif
 </div>
-<!-- Create task-->
-<div class="modal fade" id="createtask" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-md modal-dialog-scrollable">
-        <div class="modal-content">
-            <input type="hidden" id="department_id" />
-            <input type="hidden" id="project_id" />
-            <div class="modal-header">
-                <h5 class="modal-title  fw-bold" id="createprojectlLabel"> Assign Task</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <div class="mb-3">
-                    <label class="form-label">Project Name</label>
-                    <select id="employee" class="form-select select2" aria-label="Default select Project Category">
-                    </select>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" id="btnAssignTask" disabled>Done</button>
-                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Cancel</button>
-            </div>
-        </div>
-    </div>
-</div>
-
 <script>
-    function assignTask(departmentId, projectId) {
-        $("#createtask").modal("show");
-        $("#department_id").val(departmentId)
-        $("#project_id").val(projectId)
-        getDepartmentEmployees(departmentId)
-    }
-
-    function getDepartmentEmployees(departmentId) {
-        $.ajax({
-            url: "{{ route('get.employee.department') }}",
-            method: "POST",
-            data: {
-                "_token": "{{ csrf_token() }}",
-                id: departmentId
-            },
-            success: function(response) {
-                $('#employee').empty();
-                $('#employee').append($('<option value="">Select Employee</soption>'));
-                $.each(response.employees, function(i, employee) {
-                    $('#employee').append($('<option  value="' + employee.id + '">' + employee
-                        .name + '</option>'));
-                });
-                $("#btnAssignTask").prop("disabled", false);
-            }
-        })
-    }
-    $("#btnAssignTask").click(function() {
-        $.ajax({
-            url: "{{ route('projects.assign') }}",
-            method: "POST",
-            data: {
-                "_token": "{{ csrf_token() }}",
-                department_id: $("#department_id").val(),
-                project_id: $("#project_id").val(),
-                employee_id: $("#employee").val(),
-            },
-            success: function(response) {
-                $("#createtask").modal("hide");
-                location.reload();
-            }
-        })
-    });
-
     function filterPermitting(filter, subdeptId) {
         const container = document.querySelector('.subdept-' + subdeptId);
         const projects = container.querySelectorAll('.project-item');

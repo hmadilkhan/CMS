@@ -47,7 +47,19 @@
     $progress = min(100, round((((int) $project->department_id) / 8) * 100));
 @endphp
 
-<div class="zone-card-wrap">
+{{-- data-zone-card: what the card popup (zones/partials/board-card-modal) needs.
+     $draggable: the board is showing its columns, so the card may be dragged
+     to another one (never inside a Pre NTP / Archived box). --}}
+<div class="zone-card-wrap"
+    data-zone-card
+    data-project-id="{{ $project->id }}"
+    data-project-name="{{ $project->display_name }}"
+    data-zone-id="{{ $project->zone_id }}"
+    data-zone-name="{{ optional($project->zone)->name }}"
+    data-employee-id="{{ optional($zoneAssignment)->employee_id }}"
+    data-employee-name="{{ $assignedTo }}"
+    data-card-note="{{ $zoneCardNote }}"
+    @if ($draggable ?? false) draggable="true" title="Drag to another zone to move it" @endif>
     <a href="{{ url('projects/' . $project->id) }}" class="project-link">
         <div class="card project-card border-0">
             <div class="project-header">
@@ -90,9 +102,13 @@
                     <span class="info-label"><i class="icofont-sand-clock me-2"></i>Status</span>
                     <span class="badge bg-danger text-truncate ms-2">{{ optional($activeTask)->status ?: 'No task' }}</span>
                 </div>
-                <div class="info-row d-flex justify-content-between align-items-center">
+                {{-- Opens the card popup (Funding Manager, card note, follow-up), not the project. --}}
+                <div class="info-row d-flex justify-content-between align-items-center zone-assign-trigger"
+                    data-zone-assign role="button" tabindex="0"
+                    title="Change the Funding Manager, the card note or a follow-up">
                     <span class="info-label"><i class="icofont-group-students me-2"></i>Assigned To</span>
-                    <span class="info-value text-truncate ms-2">{{ $assignedTo ?: '-' }}</span>
+                    <span class="info-value text-truncate ms-2">{{ $assignedTo ?: '-' }}<i
+                            class="icofont-pencil-alt-2 zone-assign-pencil"></i></span>
                 </div>
                 <div class="info-row d-flex justify-content-between align-items-center">
                     <span class="info-label"><i class="icofont-check-circled me-2"></i>Acceptance</span>

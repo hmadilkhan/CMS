@@ -360,8 +360,13 @@
         @include('projects.create-model')
     </div>
     @include('projects.delete-modal')
+    {{-- The cards' popups: drag to another lane / zone, or click "Assigned To". --}}
+    @unless ($canSeeZones && $zonesOnly)
+        @include('projects.partial.board-card-modal')
+    @endunless
     @if ($canSeeZones)
         @include('zones.partials.move-modal', ['movableZones' => app(\App\Services\ZoneService::class)->movableZones()])
+        @include('zones.partials.board-card-modal')
     @endif
 
     @include('projects.scripts')

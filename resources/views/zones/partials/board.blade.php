@@ -610,14 +610,17 @@
 <div class="zone-board">
     @foreach ($lanes as $lane)
         @php $projects = $projectsByZone->get($lane->id, collect()); @endphp
-        <div class="zone-column">
+        {{-- A drop target for cards dragged from another column. Not inside a
+             box: Pre NTP and Archived are reached with the Move Zone button. --}}
+        <div class="zone-column" data-zone-lane data-zone-id="{{ $lane->id }}" data-zone-name="{{ $lane->name }}"
+            data-droppable="{{ $openBox ? '0' : '1' }}">
             <div class="zone-column-header">
                 <span><i class="icofont-layers me-2"></i>{{ $lane->name }}</span>
                 <span class="zone-column-count">{{ $projects->count() }}</span>
             </div>
             <div class="zone-column-body">
                 @forelse ($projects as $project)
-                    @include('zones.partials.project-card', ['project' => $project])
+                    @include('zones.partials.project-card', ['project' => $project, 'draggable' => ! $openBox])
                 @empty
                     <div class="zone-column-empty">No projects in this zone.</div>
                 @endforelse

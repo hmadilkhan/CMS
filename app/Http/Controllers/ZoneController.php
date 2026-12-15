@@ -11,6 +11,7 @@ use App\Services\FinanceMilestoneService;
 use App\Services\ZoneAssignmentService;
 use App\Services\ZoneService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The Zones board - the funding side's view of the pipeline.
@@ -79,21 +80,57 @@ class ZoneController extends Controller
      * from this side's M1 tab (`fields()` below), and filing it is what lets a
      * project out of Install Pending Document - see docs/follow-ups.md.
      */
-    public function move(Request $request)
+    public function move(Request $request, ZoneAssignmentService $assignments)
     {
         $validated = $request->validate([
             'project_id' => 'required|integer|exists:projects,id',
             'zone_id' => 'required|integer|exists:zones,id',
             'note' => 'nullable|string|max:2000',
+            // A card dragged on the board brings the popup's zone assignment
+            // with it: Funding Manager, card note and an optional follow-up.
+            'with_assignment' => 'nullable|boolean',
+            'employee_id' => 'nullable|required_if:with_assignment,1|integer',
+            'card_note' => 'nullable|string|max:2000',
+            'follow_up' => 'nullable|boolean',
+            'follow_up_date' => 'nullable|required_if:follow_up,1|date',
+            'follow_up_note' => 'nullable|string|max:2000',
+        ], [
+            'employee_id.required_if' => 'Choose a Funding Manager for the card.',
+            'follow_up_date.required_if' => 'Pick a follow-up date, or untick Set Follow-up Date.',
         ]);
 
         $project = Project::findOrFail($validated['project_id']);
+        $withAssignment = ! empty($validated['with_assignment']);
 
-        $moved = $this->zones->move(
-            $project,
-            (int) $validated['zone_id'],
-            $validated['note'] ?? null
-        );
+        // Checked before the move, so a refused assignment never moves the project.
+        if ($withAssignment && ! $assignments->isCandidate((int) $validated['employee_id'])) {
+            return response()->json([
+                'status' => 422,
+                'message' => 'A project can only be assigned to a Funding Manager here.',
+            ], 422);
+        }
+
+        $moved = DB::transaction(function () use ($project, $validated, $withAssignment, $assignments, $request) {
+            $moved = $this->zones->move(
+                $project,
+                (int) $validated['zone_id'],
+                $validated['note'] ?? null
+            );
+
+            if ($moved && $withAssignment) {
+                // Read again so the assignment is recorded against the new zone.
+                $assignments->assign(
+                    $project->refresh(),
+                    (int) $validated['employee_id'],
+                    $validated['card_note'] ?? null,
+                    $this->followUpDate($validated),
+                    $request->user(),
+                    $validated['follow_up_note'] ?? null
+                );
+            }
+
+            return $moved;
+        });
 
         if (! $moved) {
             return response()->json([
@@ -110,6 +147,14 @@ class ZoneController extends Controller
         ]);
     }
 
+    /** The follow-up date a move or assignment asked for, as Y-m-d, or null. */
+    private function followUpDate(array $validated): ?string
+    {
+        return ! empty($validated['follow_up']) && ! empty($validated['follow_up_date'])
+            ? date('Y-m-d', strtotime($validated['follow_up_date']))
+            : null;
+    }
+
     /**
      * Assign a project on the funding side: to a Funding Manager, with the note
      * its zone card shows and optionally a follow-up for the assignee's
@@ -124,6 +169,9 @@ class ZoneController extends Controller
             'note' => 'nullable|string|max:2000',
             'follow_up' => 'nullable|boolean',
             'follow_up_date' => 'nullable|required_if:follow_up,1|date',
+            // The board's popup has a note of its own for the follow-up;
+            // without one the card note is used, as before.
+            'follow_up_note' => 'nullable|string|max:2000',
         ]);
 
         $project = Project::findOrFail($validated['project_id']);
@@ -142,16 +190,13 @@ class ZoneController extends Controller
             ], 422);
         }
 
-        $followUpDate = ! empty($validated['follow_up']) && ! empty($validated['follow_up_date'])
-            ? date('Y-m-d', strtotime($validated['follow_up_date']))
-            : null;
-
         $assignment = $assignments->assign(
             $project,
             (int) $validated['employee_id'],
             $validated['note'] ?? null,
-            $followUpDate,
-            $request->user()
+            $this->followUpDate($validated),
+            $request->user(),
+            $validated['follow_up_note'] ?? null
         );
 
         return response()->json([

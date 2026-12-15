@@ -47,15 +47,17 @@ class ZoneAssignmentService
     /**
      * Record the assignment and, when a date is given, the follow-up.
      *
+     * The follow-up carries $followUpNote when given, else the card note.
      * Scheduling a follow-up resolves the project's previous pending zone
      * follow-up, as Operations does for its own: one open funding reminder per
      * project, not a pile of them.
      */
-    public function assign(Project $project, int $employeeId, ?string $note, ?string $followUpDate, ?User $by): ProjectZoneAssignment
+    public function assign(Project $project, int $employeeId, ?string $note, ?string $followUpDate, ?User $by, ?string $followUpNote = null): ProjectZoneAssignment
     {
         $note = $note !== null && trim($note) !== '' ? trim($note) : null;
+        $followUpNote = $followUpNote !== null && trim($followUpNote) !== '' ? trim($followUpNote) : null;
 
-        return DB::transaction(function () use ($project, $employeeId, $note, $followUpDate, $by) {
+        return DB::transaction(function () use ($project, $employeeId, $note, $followUpDate, $by, $followUpNote) {
             $previous = $project->zoneAssignment()->with('employee:id,name')->first();
 
             $assignment = ProjectZoneAssignment::create([
@@ -78,7 +80,8 @@ class ZoneAssignmentService
                     'created_by' => $by?->id,
                     'zone_id' => $project->zone_id,
                     'follow_up_date' => $followUpDate,
-                    'notes' => $note ?? 'Zone follow-up scheduled',
+                    // Its own note when one was given (the board's popup), else the card note.
+                    'notes' => $followUpNote ?? $note ?? 'Zone follow-up scheduled',
                     'status' => 'Pending',
                 ]);
             }

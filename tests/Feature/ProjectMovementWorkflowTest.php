@@ -366,4 +366,257 @@ class ProjectMovementWorkflowTest extends TestCase
         ]);
         $this->assertSame(1, Task::where('project_id', $fixture['project']->id)->count());
     }
+    /** A second Employee of the source department: someone the card popup may assign. */
+    private function colleagueInSourceDepartment(array $fixture): Employee
+    {
+        $user = User::factory()->create(['user_type_id' => 2]);
+        $user->assignRole(Role::firstOrCreate(['name' => 'Employee']));
+
+        $colleague = Employee::create([
+            'name' => 'Lane Colleague',
+            'code' => 'EMP-COLLEAGUE',
+            'email' => 'lane.colleague@example.com',
+            'phone' => '555-444-1111',
+            'user_id' => $user->id,
+        ]);
+        $colleague->department()->attach($fixture['sourceDepartment']->id);
+
+        return $colleague;
+    }
+
+    private function otherLane(array $fixture): SubDepartment
+    {
+        return SubDepartment::create([
+            'id' => 3,
+            'department_id' => $fixture['sourceDepartment']->id,
+            'name' => 'Site Survey Scheduled',
+        ]);
+    }
+
+    public function test_a_card_dragged_to_another_lane_saves_the_popup_assignment_with_the_move(): void
+    {
+        Notification::fake();
+        Queue::fake();
+
+        $admin = $this->superAdmin();
+        $fixture = $this->movementFixture();
+        $lane = $this->otherLane($fixture);
+        $colleague = $this->colleagueInSourceDepartment($fixture);
+        $oldFollowUp = $this->pendingFollowUp($fixture);
+
+        $this->actingAs($admin)->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'departmentId' => $fixture['sourceDepartment']->id,
+            'subDepartmentId' => $lane->id,
+            'taskId' => $fixture['task']->id,
+            'with_assignment' => 1,
+            'employee' => $colleague->id,
+            'assign_notes' => 'Survey booked for Friday',
+            'follow_up' => 1,
+            'follow_up_date' => now()->addDays(3)->toDateString(),
+            'follow_up_notes' => 'Confirm the survey happened',
+        ])->assertOk()->assertJson(['status' => 200]);
+
+        $this->assertDatabaseHas('projects', [
+            'id' => $fixture['project']->id,
+            'sub_department_id' => $lane->id,
+        ]);
+
+        // One new stint, already carrying the popup's assignee and note.
+        $newTasks = Task::where('project_id', $fixture['project']->id)->where('status', 'In-Progress')->get();
+        $this->assertCount(1, $newTasks);
+        $this->assertSame($colleague->id, (int) $newTasks->first()->employee_id);
+        $this->assertSame('Survey booked for Friday', $newTasks->first()->assign_to_notes);
+        $this->assertSame($lane->id, (int) $newTasks->first()->sub_department_id);
+
+        // The new follow-up replaces the one that moved with the project.
+        $this->assertSame('Resolved', $oldFollowUp->fresh()->status);
+        $followUp = ProjectFollowUp::where('project_id', $fixture['project']->id)->where('status', 'Pending')->sole();
+        $this->assertSame('Confirm the survey happened', $followUp->notes);
+        $this->assertSame($colleague->id, (int) $followUp->employee_id);
+        $this->assertSame($lane->id, (int) $followUp->sub_department_id);
+
+        Notification::assertSentTo($colleague->user, ProjectAssignedNotification::class);
+    }
+
+    public function test_a_card_moved_with_only_a_new_note_tells_nobody(): void
+    {
+        Notification::fake();
+        Queue::fake();
+
+        $admin = $this->superAdmin();
+        $fixture = $this->movementFixture();
+        $lane = $this->otherLane($fixture);
+
+        $this->actingAs($admin)->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'departmentId' => $fixture['sourceDepartment']->id,
+            'subDepartmentId' => $lane->id,
+            'taskId' => $fixture['task']->id,
+            'with_assignment' => 1,
+            'employee' => '',
+            'assign_notes' => 'Only the note changed',
+        ])->assertOk()->assertJson(['status' => 200]);
+
+        $this->assertDatabaseHas('tasks', [
+            'project_id' => $fixture['project']->id,
+            'employee_id' => $fixture['sourceEmployee']->id,
+            'sub_department_id' => $lane->id,
+            'assign_to_notes' => 'Only the note changed',
+            'status' => 'In-Progress',
+        ]);
+        Notification::assertNothingSent();
+    }
+
+    public function test_a_refused_card_assignment_does_not_move_the_project(): void
+    {
+        $admin = $this->superAdmin();
+        $fixture = $this->movementFixture();
+        $lane = $this->otherLane($fixture);
+
+        // The target department's manager does not work in this department.
+        $this->actingAs($admin)->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'departmentId' => $fixture['sourceDepartment']->id,
+            'subDepartmentId' => $lane->id,
+            'taskId' => $fixture['task']->id,
+            'with_assignment' => 1,
+            'employee' => $fixture['targetEmployee']->id,
+            'assign_notes' => 'Should not be saved',
+        ])->assertStatus(422);
+
+        $this->assertSame($fixture['sourceSubDepartment']->id, (int) $fixture['project']->fresh()->sub_department_id);
+        $this->assertSame('In-Progress', $fixture['task']->fresh()->status);
+    }
+
+    public function test_a_department_change_cannot_carry_a_card_assignment(): void
+    {
+        $admin = $this->superAdmin();
+        $fixture = $this->movementFixture();
+
+        $this->actingAs($admin)->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'departmentId' => $fixture['targetDepartment']->id,
+            'subDepartmentId' => $fixture['targetSubDepartment']->id,
+            'taskId' => $fixture['task']->id,
+            'with_assignment' => 1,
+            'assign_notes' => 'Should not be saved',
+        ])->assertStatus(422);
+
+        $this->assertSame($fixture['sourceDepartment']->id, (int) $fixture['project']->fresh()->department_id);
+    }
+
+    public function test_only_super_admin_admin_and_manager_may_change_an_assignment(): void
+    {
+        $fixture = $this->movementFixture();
+        $lane = $this->otherLane($fixture);
+        $employeeUser = $fixture['sourceEmployee']->user;
+
+        $this->actingAs($employeeUser)->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'departmentId' => $fixture['sourceDepartment']->id,
+            'subDepartmentId' => $lane->id,
+            'taskId' => $fixture['task']->id,
+            'with_assignment' => 1,
+            'assign_notes' => 'Should not be saved',
+        ])->assertForbidden();
+
+        $this->actingAs($employeeUser)->postJson(route('projects.assign'), [
+            'project_id' => $fixture['project']->id,
+            'task_id' => $fixture['task']->id,
+            'notes' => 'Should not be saved',
+        ])->assertForbidden();
+
+        $this->assertSame($fixture['sourceSubDepartment']->id, (int) $fixture['project']->fresh()->sub_department_id);
+        $this->assertNull($fixture['task']->fresh()->assign_to_notes);
+
+        // A plain move - what the popup sends for them - still works.
+        $this->actingAs($employeeUser)->postJson(route('move.project'), [
+            'projectId' => $fixture['project']->id,
+            'departmentId' => $fixture['sourceDepartment']->id,
+            'subDepartmentId' => $lane->id,
+            'taskId' => $fixture['task']->id,
+        ])->assertOk()->assertJson(['status' => 200]);
+    }
+
+    public function test_the_assigned_to_popup_can_give_the_follow_up_its_own_note(): void
+    {
+        $admin = $this->superAdmin();
+        $fixture = $this->movementFixture();
+        $colleague = $this->colleagueInSourceDepartment($fixture);
+
+        $this->actingAs($admin)->postJson(route('projects.assign'), [
+            'project_id' => $fixture['project']->id,
+            'task_id' => $fixture['task']->id,
+            'employee' => $colleague->id,
+            'notes' => 'Card note',
+            'follow_up' => 1,
+            'follow_up_date' => now()->addDays(2)->toDateString(),
+            'follow_up_notes' => 'Follow-up note',
+        ])->assertOk()->assertJson(['status' => 200]);
+
+        $this->assertDatabaseHas('tasks', [
+            'project_id' => $fixture['project']->id,
+            'employee_id' => $colleague->id,
+            'assign_to_notes' => 'Card note',
+            'status' => 'In-Progress',
+        ]);
+        $this->assertSame('Follow-up note', ProjectFollowUp::where('project_id', $fixture['project']->id)->sole()->notes);
+
+        // Someone outside the department cannot be assigned from here either.
+        $this->actingAs($admin)->postJson(route('projects.assign'), [
+            'project_id' => $fixture['project']->id,
+            'employee' => $fixture['targetEmployee']->id,
+            'notes' => 'Card note',
+        ])->assertStatus(422);
+    }
+
+    public function test_the_board_marks_cards_draggable_and_the_assigned_to_row_clickable(): void
+    {
+        $fixture = $this->movementFixture();
+        $this->otherLane($fixture);
+        // The board's card reads the deal's finance option.
+        \App\Models\CustomerFinance::create([
+            'customer_id' => $fixture['project']->customer_id,
+            'finance_option_id' => \App\Models\FinanceOption::firstOrCreate(
+                ['name' => 'Cash'],
+                ['loan_id' => 0, 'holdback' => 0, 'dollar_watt_value' => 0, 'pto_restriction' => 0, 'no_of_days' => 0]
+            )->id,
+            'contract_amount' => 30000,
+            'redline_costs' => 20000,
+            'adders' => 0,
+            'commission' => 2000,
+            'dealer_fee' => 0,
+            'dealer_fee_amount' => 0,
+            'module_type_cost' => 120,
+            'inverter_base_cost' => 1000,
+        ]);
+        // syncRoles: the user factory also hands out Employee, and the board's
+        // query branches on the first role name.
+        $admin = $this->superAdmin();
+        $admin->syncRoles(['Super Admin']);
+        $admin = $admin->fresh();
+
+        // A department tab: cards drag; Super Admin may open the popup.
+        $this->actingAs($admin)
+            ->post(route('projects.list'), ['id' => $fixture['sourceDepartment']->id])
+            ->assertOk()
+            ->assertSee('data-board-lane', false)
+            ->assertSee('draggable="true"', false)
+            ->assertSee('data-board-assign', false)
+            ->assertSee('Movement Project');
+
+        // An Employee may drag (a plain move) but not change the assignment.
+        $this->actingAs($fixture['sourceEmployee']->user)
+            ->post(route('projects.list'), ['id' => $fixture['sourceDepartment']->id])
+            ->assertOk()
+            ->assertSee('draggable="true"', false)
+            ->assertDontSee('data-board-assign', false);
+
+        // The "All" tab groups departments: nothing to drag between there.
+        $this->actingAs($admin)
+            ->post(route('projects.list'), ['id' => 'all'])
+            ->assertOk()
+            ->assertDontSee('draggable="true"', false);
+    }
 }

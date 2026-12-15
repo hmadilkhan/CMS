@@ -314,6 +314,18 @@ forwards or backwards, the archive included. A move to the zone the project is
 already in is refused with 422. **No zone move is gated on a project field** —
 see §7.
 
+**Dragging a card (2026-12-15).** A card can also be dragged to another column
+(NTP / M1 / M2, mouse only, never inside a box) or its Assigned To row clicked.
+Both open the board's card popup (`zones/partials/board-card-modal`): move
+reason (the `note` above), plus the §6 zone assignment - Funding Manager, card
+note, follow-up date and its own follow-up note. "Save & Move" sends
+`/zones/move` with `with_assignment=1` + `employee_id` / `card_note` /
+`follow_up*` only when the assignment changed; the move and the assignment are
+written in one transaction, the assignment against the zone moved INTO, and a
+non-Funding-Manager assignee refuses the whole request before anything moves.
+The row's "Save" posts `/zones/assign`. The Move Zone button and its modal are
+unchanged and still the way into Pre NTP / Archived.
+
 ---
 
 ## 6. The project page's Zones section

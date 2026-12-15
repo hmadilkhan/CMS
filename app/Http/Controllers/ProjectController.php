@@ -371,6 +371,8 @@ class ProjectController extends Controller
         // Deleted options a customer still carries stay in the filter.
         $financeOption = FinanceOption::activeOrInUse()->get();
 
+        $canAssignCards = auth()->user()->canAssignProjects();
+
         return view('projects.project-list', [
             'projects' => $result['projects'],
             'subdepartments' => $result['subdepartments'],
@@ -379,6 +381,19 @@ class ProjectController extends Controller
             'ghostProjects' => $result['ghostProjects'],
             'financeOptions' => $financeOption,
             'hiddenNewConstruction' => $result['hiddenNewConstruction'],
+            // Cards are dragged only between the lanes of one department tab.
+            'canDragCards' => $request->id !== 'all' && ! auth()->user()->isZoneOnlyUser(),
+            'canAssignCards' => $canAssignCards,
+            // Who the card popup may assign, per department on screen: the same
+            // list as the project page's "Assigned:" control.
+            'boardAssignees' => $canAssignCards
+                ? $result['projects']->pluck('department_id')->unique()->filter()->values()
+                    ->mapWithKeys(fn ($departmentId) => [
+                        $departmentId => $this->getEmployees($departmentId)
+                            ->map(fn ($employee) => ['id' => $employee->id, 'name' => $employee->name])
+                            ->values(),
+                    ])
+                : collect(),
         ]);
     }
 
@@ -712,6 +727,20 @@ class ProjectController extends Controller
             return response()->json(['error' => 'Project not found'], 404);
         }
 
+        // A card dragged to another lane on the projects board may carry the
+        // popup's assignee, card note and follow-up with it. Checked before
+        // anything is written, so a refused assignment never moves the project
+        // and a refused move never saves the assignment.
+        $boardAssignment = null;
+
+        if ($request->boolean('with_assignment')) {
+            $boardAssignment = $this->boardAssignmentFrom($request, $project);
+
+            if ($boardAssignment instanceof \Illuminate\Http\JsonResponse) {
+                return $boardAssignment;
+            }
+        }
+
         // A closed lane is a dead end for manual moves in every direction but
         // one: BACKWARDS. A project parked there is waiting for paperwork, and
         // without a way back it is simply stuck - the work that has to happen
@@ -998,20 +1027,50 @@ class ProjectController extends Controller
                     ->firstOrFail();
             }
 
+            $newEmployeeId = $sameDepartment ? $currentTask->employee_id : $emp->id;
+            // The card shows the latest task's note: a lane change inside the
+            // department carries it over, a department change starts clean.
+            $newCardNote = $sameDepartment ? $currentTask->assign_to_notes : null;
+
+            // The board's popup: its assignee and note go on the new lane's
+            // task itself, so the move is one stint, not a move plus a re-assign.
+            if ($boardAssignment) {
+                $newEmployeeId = $boardAssignment['employee_id'] ?? $newEmployeeId;
+                $newCardNote = $boardAssignment['notes'];
+            }
+
             Task::where('id', $currentTask->id)->update(['status' => 'Completed', 'completed_at' => now(), 'notes' => $request->notes]);
             $newTask = Task::create([
                 'project_id' => $request->projectId,
-                'employee_id' => $sameDepartment ? $currentTask->employee_id : $emp->id,
+                'employee_id' => $newEmployeeId,
                 'department_id' => $request->departmentId,
                 'sub_department_id' => $subDepartmentId,
-                // The card shows the latest task's note: a lane change inside the
-                // department carries it over, a department change starts clean.
-                'assign_to_notes' => $sameDepartment ? $currentTask->assign_to_notes : null,
+                'assign_to_notes' => $newCardNote,
                 'user_id' => auth()->user()->id,
             ]);
 
             if (! $sameDepartment) {
                 app(ProjectAssignmentService::class)->notifyAssignedEmployee($emp, $project, $newTask, true, ! $forcedFollowUpType);
+            }
+
+            if ($boardAssignment) {
+                // Told only when the card really changed hands, as the project
+                // page's own "Assigned:" control does.
+                if ((int) $newEmployeeId !== (int) $currentTask->employee_id) {
+                    app(ProjectAssignmentService::class)->notifyAssignedEmployee(
+                        Employee::with('user')->find($newEmployeeId),
+                        $project,
+                        $newTask
+                    );
+                }
+
+                if ($boardAssignment['follow_up_date']) {
+                    $this->scheduleDepartmentFollowUp(
+                        $newTask,
+                        $boardAssignment['follow_up_date'],
+                        $boardAssignment['follow_up_notes'] ?: $newCardNote
+                    );
+                }
             }
             // Log the custom message
             $oldLane = Department::findOrFail($currentDepartmentId);
@@ -1110,25 +1169,50 @@ class ProjectController extends Controller
 
     public function assignTaskToEmployee(Request $request)
     {
+        $project = Project::findOrFail($request->project_id);
+
+        $this->authorizeProjectAccess($project);
+
+        // The project page only ever showed this to these roles; the board's
+        // cards put it one click away, so the server says it too.
+        abort_unless(auth()->user()->canAssignProjects(), 403);
+
+        $request->validate([
+            'employee' => 'nullable|integer',
+            'notes' => 'nullable|string|max:2000',
+            'follow_up_date' => 'nullable|date',
+            'follow_up_notes' => 'nullable|string|max:2000',
+        ]);
 
         DB::beginTransaction();
         try {
             $activeStatuses = ['In-Progress', 'Hold', 'Cancelled'];
             $currentTask = Task::where('id', $request->task_id)
-                ->where('project_id', $request->project_id)
+                ->where('project_id', $project->id)
                 ->first();
 
             if (! $currentTask || ! in_array($currentTask->status, $activeStatuses)) {
-                $currentTask = Task::where('project_id', $request->project_id)
+                $currentTask = Task::where('project_id', $project->id)
                     ->whereIn('status', $activeStatuses)
                     ->latest('id')
                     ->firstOrFail();
             }
 
+            if ($request->employee != ''
+                && (int) $request->employee !== (int) $currentTask->employee_id
+                && ! $this->isAssignableEmployee((int) $request->employee, (int) $currentTask->department_id)) {
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => 422,
+                    'message' => 'That employee does not work in this project\'s department.',
+                ], 422);
+            }
+
             if ($request->employee != '') {
                 Task::where('id', $currentTask->id)->update(['status' => 'Completed', 'completed_at' => now(), 'notes' => 'Task Assigned to Employee']);
                 $newTask = Task::create([
-                    'project_id' => $request->project_id,
+                    'project_id' => $project->id,
                     'employee_id' => $request->employee,
                     'department_id' => $currentTask->department_id,
                     'sub_department_id' => $currentTask->sub_department_id,
@@ -1138,11 +1222,8 @@ class ProjectController extends Controller
                 ]);
 
                 $assignedEmployee = Employee::with('user')->find($request->employee);
-                $project = Project::find($request->project_id);
                 $shouldNotifyAssignedEmployee = (int) $currentTask->employee_id !== (int) $request->employee;
-                if ($project) {
-                    app(ProjectAssignmentService::class)->notifyAssignedEmployee($assignedEmployee, $project, $newTask, $shouldNotifyAssignedEmployee);
-                }
+                app(ProjectAssignmentService::class)->notifyAssignedEmployee($assignedEmployee, $project, $newTask, $shouldNotifyAssignedEmployee);
             } else {
                 Task::where('id', $currentTask->id)->update(['status' => 'Completed', 'completed_at' => now(), 'notes' => 'New assign to notes added']);
                 $newTask = Task::create([
@@ -1156,29 +1237,14 @@ class ProjectController extends Controller
                 ]);
             }
 
-            // Handle follow-up if checkbox is checked
-            if ($request->has('follow_up') && $request->follow_up_date) {
-                // Auto-resolve older follow-ups with same department and sub-department
-                ProjectFollowUp::where('project_id', $request->project_id)
-                    ->where('department_id', $request->department_id)
-                    ->where('sub_department_id', $request->sub_department_id)
-                    ->where('status', 'Pending')
-                    ->update([
-                        'status' => 'Resolved',
-                        'resolved_date' => now(),
-                    ]);
-
-                // Create new follow-up
-                ProjectFollowUp::create([
-                    'project_id' => $request->project_id,
-                    'employee_id' => $request->employee ?: $currentTask->employee_id,
-                    'created_by' => auth()->id(),
-                    'department_id' => $currentTask->department_id,
-                    'sub_department_id' => $currentTask->sub_department_id,
-                    'follow_up_date' => $request->follow_up_date,
-                    'notes' => $request->notes ?? 'Follow-up scheduled',
-                    'status' => 'Pending',
-                ]);
+            // Handle follow-up if checkbox is checked. The board's popup has a
+            // note of its own for it; the project page sends only the card note.
+            if ($request->boolean('follow_up') && $request->follow_up_date) {
+                $this->scheduleDepartmentFollowUp(
+                    $newTask,
+                    $request->follow_up_date,
+                    $request->follow_up_notes ?: $request->notes
+                );
             }
 
             DB::commit();
@@ -1190,14 +1256,103 @@ class ProjectController extends Controller
                 'department_id' => $newTask->department_id,
                 'sub_department_id' => $newTask->sub_department_id,
             ]);
-            // return redirect()->route("projects.show", $request->project_id);
         } catch (\Throwable $th) {
             DB::rollBack();
 
-            // return $th->getMessage();
             return response()->json(['status' => 500, 'message' => 'Error: '.$th->getMessage()]);
-            // return redirect()->route("projects.show", $request->project_id)->with("error", $th->getMessage());
         }
+    }
+
+    /**
+     * A follow-up for the employee on a department task, replacing the one
+     * still pending in that same lane: one open reminder per lane.
+     */
+    private function scheduleDepartmentFollowUp(Task $task, string $date, ?string $notes): void
+    {
+        ProjectFollowUp::where('project_id', $task->project_id)
+            ->where('department_id', $task->department_id)
+            ->where('sub_department_id', $task->sub_department_id)
+            ->where('status', 'Pending')
+            ->update([
+                'status' => 'Resolved',
+                'resolved_date' => now(),
+            ]);
+
+        ProjectFollowUp::create([
+            'project_id' => $task->project_id,
+            'employee_id' => $task->employee_id,
+            'created_by' => auth()->id(),
+            'department_id' => $task->department_id,
+            'sub_department_id' => $task->sub_department_id,
+            'follow_up_date' => date('Y-m-d', strtotime($date)),
+            'notes' => trim((string) $notes) !== '' ? $notes : 'Follow-up scheduled',
+            'status' => 'Pending',
+        ]);
+    }
+
+    /** One of the people the project page's "Assigned:" list offers for a department. */
+    private function isAssignableEmployee(int $employeeId, int $departmentId): bool
+    {
+        return $this->getEmployees($departmentId)->contains('id', $employeeId);
+    }
+
+    /**
+     * The assignment a card dragged on the projects board brings to its new
+     * lane (moveProject's `with_assignment`), or the refusal to send back.
+     *
+     * Only a lane change inside the project's own department carries one - the
+     * board drags nothing else, and a department change picks its own employee.
+     *
+     * @return array{employee_id: ?int, notes: ?string, follow_up_date: ?string, follow_up_notes: ?string}|\Illuminate\Http\JsonResponse
+     */
+    private function boardAssignmentFrom(Request $request, Project $project)
+    {
+        abort_unless(auth()->user()->canAssignProjects(), 403);
+
+        if ((int) $request->departmentId !== (int) $project->department_id) {
+            return response()->json([
+                'status' => 422,
+                'error' => 'Only a move to another lane of the same department can change the assignment.',
+            ], 422);
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'employee' => 'nullable|integer',
+            'assign_notes' => 'nullable|string|max:2000',
+            'follow_up' => 'nullable|boolean',
+            'follow_up_date' => 'nullable|required_if:follow_up,1|date',
+            'follow_up_notes' => 'nullable|string|max:2000',
+        ], [
+            'follow_up_date.required_if' => 'Pick a follow-up date, or untick Set Follow-up Date.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['status' => 422, 'error' => $validator->errors()->first()], 422);
+        }
+
+        $currentEmployeeId = (int) Task::where('project_id', $project->id)
+            ->whereIn('status', ['In-Progress', 'Hold', 'Cancelled'])
+            ->latest('id')
+            ->value('employee_id');
+
+        $employeeId = $request->filled('employee') ? (int) $request->employee : null;
+
+        if ($employeeId && $employeeId !== $currentEmployeeId
+            && ! $this->isAssignableEmployee($employeeId, (int) $project->department_id)) {
+            return response()->json([
+                'status' => 422,
+                'error' => 'That employee does not work in this project\'s department.',
+            ], 422);
+        }
+
+        $notes = trim((string) $request->assign_notes);
+
+        return [
+            'employee_id' => $employeeId,
+            'notes' => $notes !== '' ? $notes : null,
+            'follow_up_date' => $request->boolean('follow_up') ? $request->follow_up_date : null,
+            'follow_up_notes' => trim((string) $request->follow_up_notes) ?: null,
+        ];
     }
 
     public function storeDesignDetails(Request $request)
