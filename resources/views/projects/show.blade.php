@@ -995,6 +995,52 @@
             display: none;
         }
 
+        /* Monitoring Site + Guest Link: one group, so they wrap together. */
+        .project-title-actions {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.5rem;
+            vertical-align: middle;
+            margin-left: 0.6rem;
+        }
+
+        .project-title-actions .project-monitoring-btn {
+            margin-left: 0;
+        }
+
+        /* Phone: name + chips wrap with even spacing, the buttons get their own row. */
+        @media (max-width: 768px) {
+            #project-show-page.project-workspace-redesign h3.project-summary-title {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 0.5rem;
+                font-size: 2rem;
+                line-height: 1.1;
+            }
+
+            #project-show-page.project-workspace-redesign h3.project-summary-title .project-site-chip {
+                margin-left: 0;
+                font-size: 0.9rem;
+            }
+
+            #project-show-page .project-title-actions {
+                flex-basis: 100%;
+                margin-left: 0;
+                margin-top: 0.25rem;
+            }
+
+            #project-show-page .project-title-actions:not(:has(> :not([hidden]))) {
+                display: none;
+            }
+
+            #project-show-page .project-title-actions .project-monitoring-btn {
+                padding: 0.35rem 0.85rem;
+                font-size: 0.9rem;
+            }
+        }
+
         .project-same-name {
             display: flex;
             flex-wrap: wrap;
@@ -2493,6 +2539,70 @@
                 gap: 0.35rem;
             }
         }
+
+        /* Phone / tablet: the department bars (move bar, detail tabs and the
+           Zones tabs that share their look) become a 3-column grid with the
+           full name wrapping, instead of nine slivers cut to "01 D...". The
+           move bar is not made a sideways-scrolling strip: its move menus
+           would be clipped by the scroll box. */
+        @media (max-width: 768px) {
+            #project-show-page.project-workspace-redesign .project-department-tabs.prtab-set,
+            #project-show-page.project-workspace-redesign #departmentDetailTabs,
+            #project-show-page.project-workspace-redesign #zoneDetailTabs {
+                display: grid !important;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+
+            /* A short last row (a user who sees 7 or 8 departments, or the
+               five zones) is filled by its last step, not left as grey gaps. */
+            #project-show-page.project-workspace-redesign .project-department-tabs.prtab-set > .nav-item:last-child:nth-child(3n + 1),
+            #project-show-page.project-workspace-redesign #departmentDetailTabs > .nav-item:last-child:nth-child(3n + 1),
+            #project-show-page.project-workspace-redesign #zoneDetailTabs > .nav-item:last-child:nth-child(3n + 1) {
+                grid-column: span 3;
+            }
+
+            #project-show-page.project-workspace-redesign .project-department-tabs.prtab-set > .nav-item:last-child:nth-child(3n + 2),
+            #project-show-page.project-workspace-redesign #departmentDetailTabs > .nav-item:last-child:nth-child(3n + 2),
+            #project-show-page.project-workspace-redesign #zoneDetailTabs > .nav-item:last-child:nth-child(3n + 2) {
+                grid-column: span 2;
+            }
+
+            #project-show-page.project-workspace-redesign .project-department-tabs.prtab-set .nav-link {
+                min-height: 52px;
+                padding: 0.55rem 0.4rem !important;
+            }
+
+            #project-show-page.project-workspace-redesign #departmentDetailTabs .nav-link,
+            #project-show-page.project-workspace-redesign #zoneDetailTabs .nav-link {
+                min-height: 44px;
+                padding: 0.55rem 0.4rem !important;
+            }
+
+            #project-show-page.project-workspace-redesign .department-pipeline-title,
+            #project-show-page.project-workspace-redesign .department-detail-tab-title {
+                font-size: 0.62rem;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            #project-show-page.project-workspace-redesign .department-pipeline-status {
+                font-size: 0.72rem;
+            }
+
+            /* A move menu opens under its step; on the outer columns it is
+               pinned to the screen-side edge so it never runs off the screen. */
+            #project-show-page.project-workspace-redesign .project-department-tabs.prtab-set .nav-item:nth-child(3n + 1) .dropdown-menu {
+                left: 0 !important;
+                right: auto !important;
+                transform: none !important;
+            }
+
+            #project-show-page.project-workspace-redesign .project-department-tabs.prtab-set .nav-item:nth-child(3n) .dropdown-menu {
+                left: auto !important;
+                right: 0 !important;
+                transform: none !important;
+            }
+        }
     </style>
     <link rel="stylesheet" href="https://cdn.ckeditor.com/ckeditor5/42.0.0/ckeditor5.css">
     <div id="project-show-page" class="project-workspace-redesign">
@@ -2589,17 +2699,19 @@
                                             <i class="icofont-under-construction-alt"></i> New Construction
                                         </span>
                                     @endif
-                                    <a id="projectMonitoringSite" class="project-monitoring-btn"
-                                        href="{{ $project->monitoring_url ?? '#' }}" target="_blank"
-                                        rel="noopener noreferrer"
-                                        @if (!$project->monitoring_url) hidden @endif>
-                                        <i class="icofont-dashboard-web"></i> Monitoring Site
-                                    </a>
-                                    @can('Project Guest Links')
-                                        <button type="button" class="project-monitoring-btn" data-bs-toggle="modal" data-bs-target="#guestLinksModal" title="Share a read-only link to this project">
-                                            <i class="icofont-share"></i> Guest Link
-                                        </button>
-                                    @endcan
+                                    <span class="project-title-actions">
+                                        <a id="projectMonitoringSite" class="project-monitoring-btn"
+                                            href="{{ $project->monitoring_url ?? '#' }}" target="_blank"
+                                            rel="noopener noreferrer"
+                                            @if (!$project->monitoring_url) hidden @endif>
+                                            <i class="icofont-dashboard-web"></i> Monitoring Site
+                                        </a>
+                                        @can('Project Guest Links')
+                                            <button type="button" class="project-monitoring-btn" data-bs-toggle="modal" data-bs-target="#guestLinksModal" title="Share a read-only link to this project">
+                                                <i class="icofont-share"></i> Guest Link
+                                            </button>
+                                        @endcan
+                                    </span>
                                 </h3>
                                 @if ($customerAddress)
                                     <p class="project-customer-address">{{ $customerAddress }}</p>
