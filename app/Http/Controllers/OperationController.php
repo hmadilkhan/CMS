@@ -25,6 +25,7 @@ use App\Models\SubContractor;
 use App\Models\SubDepartment;
 use App\Models\User;
 use App\Models\UtilityCompany;
+use App\Services\FinanceMilestoneCatchUp;
 use App\Services\FinanceMilestoneService;
 use App\Services\NotificationTemplateService;
 use App\Services\Operations\AddersPanel;
@@ -340,14 +341,29 @@ class OperationController extends Controller
             if (array_key_exists("show_in_zones", $validated)) {
                 $adder->show_in_zones = $validated["show_in_zones"];
             }
-            DB::transaction(function () use ($request, $validated, $adder) {
+            $changed = DB::transaction(function () use ($request, $validated, $adder) {
                 $adder->save();
                 // Rows are only rewritten while milestones are on: switched
                 // off, the editor is hidden and its rows are left as they were.
                 if ($this->milestonesSubmitted($request)) {
-                    app(FinanceMilestoneService::class)->syncMilestones($adder, $validated["milestones"] ?? []);
+                    return app(FinanceMilestoneService::class)->syncMilestones($adder, $validated["milestones"] ?? []);
                 }
+
+                return [];
             });
+
+            // A new row, or one switched on or given another trigger, never
+            // reaches projects that already passed its trigger - say so, or
+            // their emails go missing without a word (Dec 2026).
+            $missing = app(FinanceMilestoneCatchUp::class)->projectsMissing($adder, $changed);
+            if ($missing > 0) {
+                return $this->backToOperations($request, "finance.option.types")->with("warning",
+                    "Saved. Existing projects do not get new or changed milestone rows by themselves: {$missing} "
+                    .($missing === 1 ? "project" : "projects")." on {$adder->name} "
+                    .($missing === 1 ? "is" : "are")." missing them, so their transactions and emails will not happen. "
+                    ."Ask your CRM developer to run the milestone catch-up for this finance option.");
+            }
+
             return $this->backToOperations($request, "finance.option.types");
         } catch (\Throwable $th) {
             return $this->backToOperations($request, "finance.option.types")->with('error', $th->getMessage());

@@ -87,15 +87,21 @@ class FinanceMilestoneService
      * can wait on a row created in the same save. Refs become keys once every
      * row has one.
      *
+     * Returns the active rows that are new, switched back on, or given another
+     * trigger: existing projects do not get those by themselves (see
+     * FinanceMilestoneCatchUp).
+     *
      * @param  array<int, array<string, mixed>>  $rows  already validated
+     * @return array<int, FinanceOptionMilestone>
      */
-    public function syncMilestones(FinanceOption $financeOption, array $rows): void
+    public function syncMilestones(FinanceOption $financeOption, array $rows): array
     {
-        DB::transaction(function () use ($financeOption, $rows) {
+        return DB::transaction(function () use ($financeOption, $rows) {
             $existing = $financeOption->milestones()->get()->keyBy('id');
             $kept = [];
             $keyOfRef = [];
             $watching = [];
+            $changed = [];
 
             foreach (array_values($rows) as $index => $row) {
                 $attributes = array_merge($this->parseTrigger((string) $row['trigger']) ?? [], [
@@ -113,11 +119,19 @@ class FinanceMilestoneService
                 $milestone = ! empty($row['id']) ? $existing->get((int) $row['id']) : null;
 
                 if ($milestone) {
+                    // Existing projects only ever see a row fire when its
+                    // trigger next comes round: a new trigger, or a row
+                    // switched back on, leaves them without it (catch-up).
+                    $before = [$milestone->trigger_type, $milestone->trigger_field, (int) $milestone->trigger_zone_id, (bool) $milestone->is_active];
                     $milestone->update($attributes);
+                    if ($before !== [$milestone->trigger_type, $milestone->trigger_field, (int) $milestone->trigger_zone_id, (bool) $milestone->is_active]) {
+                        $changed[] = $milestone;
+                    }
                 } else {
                     $milestone = $financeOption->milestones()->create($attributes + [
                         'key' => $this->newKey($financeOption, $attributes['label']),
                     ]);
+                    $changed[] = $milestone;
                 }
 
                 $kept[] = $milestone->id;
@@ -138,6 +152,9 @@ class FinanceMilestoneService
             }
 
             $existing->except($kept)->each->delete();
+
+            return array_values(array_filter($changed, fn (FinanceOptionMilestone $milestone) => $milestone->is_active
+                && $milestone->trigger_type !== self::TRIGGER_MILESTONE_CLOSED));
         });
     }
 
@@ -450,6 +467,78 @@ class FinanceMilestoneService
         if ($emailFields !== []) {
             $this->sendWaitingEmails($project, array_map(fn ($field) => self::TRIGGER_PROJECT_DATE.':'.$field, $emailFields));
         }
+    }
+
+    /**
+     * When the row's own trigger happened on this project, as the transaction
+     * date it would be booked on - or null while it has not. A Project Create
+     * row has always happened (today). Used by the catch-up, which raises rows
+     * an existing project never got.
+     */
+    public function happenedOn(Project $project, FinanceOptionMilestone $milestone): ?string
+    {
+        if ($milestone->trigger_type === self::TRIGGER_MILESTONE_CLOSED) {
+            return null;
+        }
+
+        if ($milestone->trigger_type === self::TRIGGER_ZONE_ENTERED) {
+            $entered = DB::table('project_zone_movements')->where('project_id', $project->id)
+                ->where('to_zone_id', $milestone->trigger_zone_id)->min('created_at')
+                ?? ((int) $project->zone_id === (int) $milestone->trigger_zone_id ? ($project->zone_entered_at ?? now()) : null);
+
+            return $entered ? Carbon::parse($entered)->toDateString() : null;
+        }
+
+        $date = $this->triggerDate($project, $milestone);
+
+        if ($date === null) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($date)->toDateString();
+        } catch (\Throwable) {
+            // Filled with text that is not a date: it happened, call it today.
+            return now()->toDateString();
+        }
+    }
+
+    /**
+     * The amount the row would raise now. `$alsoOnBase` is what rows raised
+     * earlier in the same catch-up add to the base, which a "Remaining" row
+     * must leave out exactly as it leaves out the ones already raised.
+     */
+    public function amountFor(Project $project, FinanceOptionMilestone $milestone, float $alsoOnBase = 0): float
+    {
+        $base = $milestone->amount_base ?: 'contract_amount';
+        $baseAmount = $this->baseAmount($project, $base);
+
+        if ($baseAmount <= 0) {
+            return 0;
+        }
+
+        $amount = $this->calculateAmount($project, $milestone, $base, $baseAmount);
+
+        return $milestone->amount_type === 'remaining' ? round(max($amount - $alsoOnBase, 0), 2) : $amount;
+    }
+
+    /** The day the row's Email Trigger happened on this project, or null while it has not (and for "No email"). */
+    public function emailDueOn(Project $project, FinanceOptionMilestone $milestone, string $transactionDate): ?string
+    {
+        return $this->emailTriggerDate($project, (string) $milestone->email_trigger, $transactionDate);
+    }
+
+    /**
+     * Raise a row this project never got, the way its trigger would have:
+     * the transaction, the event, and - when its Email Trigger already
+     * happened - the email. Returns the event, or null when nothing was raised
+     * (already raised, or nothing to take a share of).
+     */
+    public function raiseMissed(Project $project, FinanceOptionMilestone $milestone, string $date): ?ProjectFinanceMilestoneEvent
+    {
+        $this->triggerMilestone($project, $milestone, $date);
+
+        return ProjectFinanceMilestoneEvent::where('project_id', $project->id)->where('key', $milestone->key)->first();
     }
 
     /** A zone's approval date was just filed. */

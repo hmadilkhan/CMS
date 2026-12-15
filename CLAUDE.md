@@ -596,6 +596,24 @@ sync is gone, so the editor's rows are the truth.
   unique). Editing a row keeps its key, so it never fires twice; a removed row
   is soft deleted and its transactions stay. Nothing is backfilled: a new or
   edited row fires when its trigger next comes round.
+- **Existing projects never get a new or changed row by themselves** - which is
+  how the Dec 5 switch to Project Create left Installation+ projects with no
+  Solar Install / Inspection transaction, so their emails never went (found
+  2026-12-15; 138 caught up by hand). Now: the editor's save warns with how many
+  projects are missing a row it added, switched on or re-triggered
+  (`syncMilestones` returns those rows, `FinanceMilestoneCatchUp::projectsMissing`),
+  and `php artisan finance-milestones:catch-up [--option=] [--except-option=]
+  [--project=] [--since=] [--run] [--allow-emails]` raises them - lists only
+  without `--run`. **The key alone is not a duplicate check**: money is often
+  recorded by hand under another name (Maxwell's "Solar Milestone 1" IS Third
+  Party Credit M1), re-created rows get new keys, a project can change option.
+  So `plan()` raises a project only when received + new fits the contract, the
+  third party credit and the customer side, no same-name / same-amount
+  transaction exists, and it is not an old project with no payment on file;
+  everything else is listed for a person. A row that would email at once needs
+  `--allow-emails`, and counts only if its date was entered after the row
+  changed. The command logs what it created to `storage/app/exports` for undo.
+  Cash is waiting on the client (2026-12-15): run it with `--except-option=Cash`.
 - **Remaining = base − what this project's milestones on the SAME base already
   raised** (events carry `amount_base`). Before, it subtracted every event, which
   was right only while all rows shared one base; the TPO rows would have eaten

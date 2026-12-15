@@ -1118,4 +1118,161 @@ class FinanceMilestoneTest extends TestCase
             FinanceOptionMilestone::whereIn('label', ['Commission 1', 'Deal Review'])->pluck('direction', 'label')->all()
         );
     }
+
+    /** A row added after the project passed its trigger: what went wrong in Dec 2026. */
+    private function rowAddedLater(FinanceOption $option, string $emailTrigger = 'project_date:solar_install_date'): FinanceOptionMilestone
+    {
+        return $option->milestones()->create([
+            'label' => 'Solar Install Date',
+            'key' => 'solar_install_late',
+            'trigger_type' => 'project_created',
+            'email_trigger' => $emailTrigger,
+            'amount_type' => 'percent',
+            'amount_value' => 35,
+            'amount_base' => 'customer_portion',
+            'payee' => 'customer',
+            'sort_order' => 9,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_the_catch_up_raises_a_row_an_existing_project_never_got_and_its_email_then_goes(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Deal Review', 'trigger_type' => 'project_created', 'amount_type' => 'fixed', 'amount_value' => 1000],
+        ]);
+        $project = $this->project($option);
+        $service = app(FinanceMilestoneService::class);
+        $service->triggerProjectCreated($project);
+        $this->rowAddedLater($option);
+
+        // The bug: the project never gets the new row, so its date sends nothing.
+        $project->forceFill(['solar_install_date' => '2026-12-20'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['solar_install_date']);
+        $this->assertNull($this->transaction($project, 'Solar Install Date'));
+        $project->forceFill(['solar_install_date' => null])->save();
+
+        $plan = app(\App\Services\FinanceMilestoneCatchUp::class)->plan($project->refresh());
+        $this->assertSame([], $plan['reasons']);
+        $this->assertSame(['Solar Install Date'], array_column($plan['rows'], 'label'));
+        $this->assertSame('held', $plan['rows'][0]['email']);
+        $this->assertEquals(14000, $plan['rows'][0]['amount'], '35% of the 40,000 customer portion.');
+
+        app(\App\Services\FinanceMilestoneCatchUp::class)->run($plan);
+
+        $transaction = $this->transaction($project, 'Solar Install Date');
+        $this->assertNotNull($transaction);
+        $this->assertTrue((bool) $transaction->awaiting_email_trigger, 'Held until its date, like any new project.');
+        $this->assertSame(0, $this->mailedFor('Solar Install Date'));
+
+        $project->forceFill(['solar_install_date' => '2026-12-20'])->save();
+        $service->triggerDateMilestones($project->refresh(), ['solar_install_date']);
+        $this->assertSame(1, $this->mailedFor('Solar Install Date'), 'Now the date sends its email.');
+
+        $this->assertSame([], app(\App\Services\FinanceMilestoneCatchUp::class)->plan($project->refresh())['rows'], 'Never raised twice.');
+    }
+
+    public function test_the_catch_up_leaves_a_project_whose_money_is_already_recorded_under_another_name(): void
+    {
+        $option = $this->financeOption([
+            ['label' => 'Deal Review', 'trigger_type' => 'project_created', 'amount_type' => 'fixed', 'amount_value' => 1000],
+        ]);
+        $project = $this->project($option);
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+        $this->rowAddedLater($option);
+        // Entered by hand: the rest of the customer's money is already in.
+        AccountTransaction::create(['project_id' => $project->id, 'payee' => 'customer', 'milestone' => 'Full Payment', 'amount' => 39000,
+            'deduction_amount' => 0, 'transaction_date' => '2026-12-01', 'status' => AccountTransaction::STATUS_CLOSED]);
+
+        $plan = app(\App\Services\FinanceMilestoneCatchUp::class)->plan($project->refresh());
+
+        $this->assertNotSame([], $plan['reasons']);
+        $this->assertStringContainsString('customer side', implode(' ', $plan['reasons']));
+        $this->expectException(\RuntimeException::class);
+        app(\App\Services\FinanceMilestoneCatchUp::class)->run($plan);
+    }
+
+    public function test_an_email_now_row_counts_only_when_its_date_was_entered_after_the_row_changed(): void
+    {
+        $this->emailRecipient();
+        $option = $this->financeOption([
+            ['label' => 'Deal Review', 'trigger_type' => 'project_created', 'amount_type' => 'fixed', 'amount_value' => 1000],
+        ]);
+        $project = $this->project($option);
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+        $row = $this->rowAddedLater($option);
+        \Illuminate\Support\Facades\DB::table('finance_option_milestones')->where('id', $row->id)->update(['updated_at' => '2026-12-05 10:00:00']);
+        $project->forceFill(['solar_install_date' => '2026-12-14'])->save();
+        $log = fn (string $at) => \Illuminate\Support\Facades\DB::table('activity_log')->insert([
+            'log_name' => 'default', 'description' => 'updated the project fields', 'subject_type' => Project::class, 'subject_id' => $project->id,
+            'properties' => json_encode(['solar_install_date' => '2026-12-14']), 'created_at' => $at, 'updated_at' => $at,
+        ]);
+        $catchUp = app(\App\Services\FinanceMilestoneCatchUp::class);
+
+        $log('2026-12-01 09:00:00');
+        $plan = $catchUp->plan($project->refresh());
+        $this->assertSame('now', $plan['rows'][0]['email']);
+        $this->assertStringContainsString('before the row changed', implode(' ', $plan['reasons']), 'Entered under the old setup: a person decides.');
+
+        \Illuminate\Support\Facades\DB::table('activity_log')->where('subject_id', $project->id)->delete();
+        $log('2026-12-07 15:56:01');
+        $plan = $catchUp->plan($project->refresh());
+        $this->assertSame([], $plan['reasons']);
+        $this->assertSame(1, $plan['emails_now']);
+
+        $this->artisan('finance-milestones:catch-up', ['--run' => true])->assertSuccessful();
+        $this->assertNull($this->transaction($project, 'Solar Install Date'), 'It would email at once: not without --allow-emails.');
+
+        $this->artisan('finance-milestones:catch-up', ['--run' => true, '--allow-emails' => true])->assertSuccessful();
+        $this->assertNotNull($this->transaction($project, 'Solar Install Date'));
+        $this->assertSame(1, $this->mailedFor('Solar Install Date'), 'The missed email goes now.');
+
+        array_map('unlink', glob(storage_path('app/exports/finance-milestone-catch-up-*.json')) ?: []);
+    }
+
+    public function test_the_catch_up_command_writes_nothing_without_run(): void
+    {
+        $option = $this->financeOption([
+            ['label' => 'Deal Review', 'trigger_type' => 'project_created', 'amount_type' => 'fixed', 'amount_value' => 1000],
+        ]);
+        $project = $this->project($option);
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+        $this->rowAddedLater($option);
+        $before = AccountTransaction::count();
+
+        $this->artisan('finance-milestones:catch-up')->expectsOutputToContain('Nothing written')->assertSuccessful();
+        $this->assertSame($before, AccountTransaction::count());
+
+        $this->artisan('finance-milestones:catch-up', ['--run' => true, '--option' => [$option->id]])->assertSuccessful();
+        $this->assertSame($before + 1, AccountTransaction::count());
+
+        $this->artisan('finance-milestones:catch-up', ['--run' => true])->assertSuccessful();
+        $this->assertSame($before + 1, AccountTransaction::count(), 'Safe to run twice.');
+
+        array_map('unlink', glob(storage_path('app/exports/finance-milestone-catch-up-*.json')) ?: []);
+    }
+
+    public function test_the_editor_warns_when_a_save_leaves_existing_projects_without_a_row(): void
+    {
+        $admin = $this->superAdmin();
+        $this->actingAs($admin)->post(route('finance.option.store'), $this->financeOptionPayload([
+            $this->row('Deal Review', 'project_created', 'fixed', 1000),
+        ]))->assertSessionHasNoErrors();
+        $option = FinanceOption::where('name', 'Dynamic Financing')->firstOrFail();
+        $dealReview = $option->milestones()->first();
+        $project = $this->project($option);
+        app(FinanceMilestoneService::class)->triggerProjectCreated($project);
+
+        // Saved unchanged: nothing to say.
+        $this->actingAs($admin)->post(route('finance.option.update'), ['id' => $option->id] + $this->financeOptionPayload([
+            $this->row('Deal Review', 'project_created', 'fixed', 1000, 'contract_amount', 'customer', $dealReview->id),
+        ]))->assertSessionMissing('warning');
+
+        // A new Project Create row: the existing project will never get it.
+        $this->actingAs($admin)->post(route('finance.option.update'), ['id' => $option->id] + $this->financeOptionPayload([
+            $this->row('Deal Review', 'project_created', 'fixed', 1000, 'contract_amount', 'customer', $dealReview->id),
+            $this->row('Install', 'project_created', 'percent', 35, 'customer_portion'),
+        ]))->assertSessionHas('warning', fn ($message) => str_contains($message, '1 project on Dynamic Financing is missing them'));
+    }
 }
