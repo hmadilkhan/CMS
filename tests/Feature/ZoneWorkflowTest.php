@@ -652,7 +652,8 @@ class ZoneWorkflowTest extends TestCase
      | Zone fields. Since 2026-12-04 a zone's approval is filed in the zone
      | after it: NTP collects the NTP Submittal Date; M1 the NTP Approval Date +
      | M1 Submittal Date; M2 the M1 Approval Date + M2 Submittal Date + M2
-     | Approval Date. No zone move is gated on any of them.
+     | Approval Date. Since 2026-12-15 moving FORWARD out of a zone needs that
+     | zone's fields filled; moving back or to the archive needs nothing.
      --------------------------------------------------------------------- */
 
     /** A project the Funding Manager has moved on to the NTP zone. */
@@ -1129,5 +1130,92 @@ class ZoneWorkflowTest extends TestCase
         ])->get('employees');
 
         $this->assertContains($manager->id, array_column($employees, 'id'));
+    }
+    public function test_moving_forward_needs_the_fields_of_the_zone_being_left(): void
+    {
+        $project = $this->projectInNtpZone();
+        $m1 = Zone::where('slug', 'm1')->first();
+
+        $this->actingAs($this->fundingManager())->postJson(route('zones.move'), [
+            'project_id' => $project->id,
+            'zone_id' => $m1->id,
+        ])->assertStatus(422)
+            ->assertJson(['requires' => 'zone_fields'])
+            ->assertJsonPath('missing_fields.0.input', 'zone_ntp_submittal_date')
+            ->assertJsonPath('missing_fields.0.label', 'NTP Submittal Date');
+
+        $this->assertSame('ntp', $project->refresh()->zone->slug);
+    }
+
+    public function test_the_board_popup_files_the_missing_fields_with_the_move(): void
+    {
+        $project = $this->projectInNtpZone();
+        $ntp = Zone::where('slug', 'ntp')->first();
+        $m1 = Zone::where('slug', 'm1')->first();
+
+        $this->actingAs($this->fundingManager())->postJson(route('zones.move'), [
+            'project_id' => $project->id,
+            'zone_id' => $m1->id,
+            'fields' => ['zone_ntp_submittal_date' => '2026-12-10'],
+        ])->assertOk();
+
+        $project->refresh();
+        $this->assertSame('m1', $project->zone->slug);
+        $this->assertSame('2026-12-10', app(ZoneService::class)->submittalDate($project, $ntp));
+    }
+
+    public function test_only_the_fields_still_empty_are_asked_for(): void
+    {
+        $project = $this->projectInM1Zone();
+        $project->forceFill(['ntp_approval_date' => '2026-12-01'])->save();
+        $m2 = Zone::where('slug', 'm2')->first();
+        $user = $this->fundingManager();
+
+        $this->actingAs($user)->getJson(route('zones.move-fields', ['project_id' => $project->id, 'zone_id' => $m2->id]))
+            ->assertOk()
+            ->assertExactJson(['fields' => [
+                ['input' => 'zone_m1_submittal_date', 'label' => 'M1 Submittal Date', 'type' => 'date'],
+            ]]);
+
+        // A date that is not a date is refused, and nothing moves.
+        $this->actingAs($user)->postJson(route('zones.move'), [
+            'project_id' => $project->id,
+            'zone_id' => $m2->id,
+            'fields' => ['zone_m1_submittal_date' => 'not a date'],
+        ])->assertStatus(422);
+
+        $this->assertSame('m1', $project->refresh()->zone->slug);
+    }
+
+    public function test_moving_back_or_to_the_archive_needs_no_fields(): void
+    {
+        $user = $this->fundingManager();
+        $ntp = Zone::where('slug', 'ntp')->first();
+        $archived = Zone::where('slug', 'archived')->first();
+
+        $back = $this->projectInM1Zone();
+        $this->actingAs($user)->getJson(route('zones.move-fields', ['project_id' => $back->id, 'zone_id' => $ntp->id]))
+            ->assertOk()->assertExactJson(['fields' => []]);
+        $this->actingAs($user)->postJson(route('zones.move'), [
+            'project_id' => $back->id,
+            'zone_id' => $ntp->id,
+        ])->assertOk();
+        $this->assertSame('ntp', $back->refresh()->zone->slug);
+
+        $this->actingAs($user)->postJson(route('zones.move'), [
+            'project_id' => $back->id,
+            'zone_id' => $archived->id,
+        ])->assertOk();
+        $this->assertSame('archived', $back->refresh()->zone->slug);
+    }
+
+    public function test_the_automatic_moves_are_not_held_by_zone_fields(): void
+    {
+        // Pre NTP has no fields, and the service-level move (automatic rules,
+        // backfills) never asks: only the board's endpoint does.
+        $project = $this->projectInNtpZone();
+        app(ZoneService::class)->move($project, (int) Zone::where('slug', 'm2')->value('id'));
+
+        $this->assertSame('m2', $project->refresh()->zone->slug);
     }
 }

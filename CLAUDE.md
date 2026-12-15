@@ -674,8 +674,10 @@ deploying, after the migration). **Do not run
 (Engineering → Permitting) and would now take Engineering projects off the
 board. (Until 2026-12-06 the NTP Approval chase on Permitting → Installation
 also lifted a project to NTP; until 2026-12-03 Deal Review enrolled it and Site
-Survey promoted it to NTP.) **No zone move is gated
-on a project field.** The **NTP Approval Date** left the Deal Review department
+Survey promoted it to NTP.) **A manual zone move FORWARD needs the fields of
+the zone being left** (since 2026-12-15, `ZoneService::fieldsNeededToMove`;
+back and to the archive are free, automatic moves never asked) - see
+`docs/zones.md` §7. The **NTP Approval Date** left the Deal Review department
 fields: the M1 zone tab is now the only place it is collected, and filing it
 there is what releases a project parked in Install Pending Document by the
 Permitting → Installation move — see `docs/follow-ups.md`. The board is the
@@ -785,6 +787,10 @@ it - it is additive, nothing else changed shape.
   writes move + zone assignment in one transaction, the assignment recorded
   against the NEW zone. The "Move Reason" box is the move's history note, not
   the card note.
+- **Zone fields on drop (2026-12-15):** moving forward needs the leaving zone's
+  fields; on drop the popup asks `zones.move-fields` and shows the empty ones as
+  inputs, sent with "Save & Move" as `fields[...]` and saved in the move's
+  transaction. The Move Zone button only shows the refusal.
 - Both popups have a separate **Follow-up Note**; empty = the card note, as before.
 
 Covered by `ProjectMovementWorkflowTest` and `ZoneAssignmentTest`.

@@ -269,6 +269,33 @@ class ZoneService
         return $fields;
     }
 
+    /**
+     * The fields still empty that keep a project from moving to $target by hand
+     * (client, 2026-12-15): moving FORWARD out of a zone needs that zone's own
+     * tab fields filled (NTP: NTP Submittal Date; M1: NTP Approval Date + M1
+     * Submittal Date; M2: M1 Approval, M2 Submittal and M2 Approval Date).
+     * Moving back, and moving to the archive, need nothing - like a department
+     * move. The automatic moves (enrolment, Permit Approval -> NTP, backfills)
+     * do not ask: only ZoneController::move does.
+     *
+     * Keyed by input name, in tab order.
+     *
+     * @return array<string, array{kind: string, label: string, type: string, column?: string, zone?: Zone}>
+     */
+    public function fieldsNeededToMove(Project $project, Zone $target): array
+    {
+        $current = $project->zone_id ? $this->zones()->firstWhere('id', (int) $project->zone_id) : null;
+
+        if (! $current || $target->isArchive() || (int) $target->order <= (int) $current->order) {
+            return [];
+        }
+
+        return array_filter(
+            $this->tabFields($current),
+            fn (array $field) => trim((string) $this->tabFieldValue($project, $field)) === ''
+        );
+    }
+
     /** What a tab field holds for this project now, as stored (Y-m-d for a date). */
     public function tabFieldValue(Project $project, array $field): ?string
     {

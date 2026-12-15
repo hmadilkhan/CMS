@@ -9,6 +9,11 @@
      - "save": the card's "Assigned To" row was clicked; "Save" goes to
        zones.assign, exactly like the project page's Zone Assignment popup.
 
+     Moving FORWARD needs the zone being left to have its tab fields filled
+     (ZoneService::fieldsNeededToMove, client 2026-12-15). On drop the popup
+     asks zones.move-fields and shows the empty ones as inputs; they are saved
+     with the move. Moving back, or to the archive, asks nothing.
+
      The assignment is the funding side's own (project_zone_assignments): it
      never touches the department task, so Operations' assignee and card note
      stay put. Cards are re-rendered by ajax, so every handler is delegated. --}}
@@ -62,6 +67,13 @@
         color: var(--solen-warm-text);
     }
 
+    #zoneCardModal .zone-card-fields {
+        border: 1px solid var(--solen-primary-border-stronger);
+        border-radius: 12px;
+        padding: 0.75rem 1rem;
+        background: #fffaf6;
+    }
+
     #zoneCardModal .zone-card-move-line {
         background: var(--solen-primary-soft);
         border-radius: 10px;
@@ -90,6 +102,16 @@
                         <div class="zone-card-move-line mb-3">
                             <i class="icofont-exchange me-2"></i><span id="zoneCardFrom"></span>
                             <i class="icofont-long-arrow-right mx-2"></i><span id="zoneCardTo"></span>
+                        </div>
+                        {{-- The zone being left must have its fields filled to move on
+                             (ZoneService::fieldsNeededToMove); the empty ones are asked here. --}}
+                        <div id="zoneCardFieldsSection" class="zone-card-fields mb-3 d-none">
+                            <div class="fw-bold mb-1"><i class="icofont-ui-edit me-2"></i><span id="zoneCardFieldsTitle"></span></div>
+                            <div class="small text-muted mb-2">These are empty, and the project cannot move on until they are filled in.</div>
+                            <div id="zoneCardFields" class="row g-2"></div>
+                        </div>
+                        <div id="zoneCardFieldsLoading" class="small text-muted mb-3 d-none">
+                            <i class="icofont-spinner icofont-spin me-1"></i>Checking the zone's fields...
                         </div>
                         <div class="mb-3">
                             <label for="zoneCardReason" class="form-label fw-bold">Move Reason
@@ -182,6 +204,70 @@
 
         let dragged = null;
         let state = null;
+        const fieldsSection = el('zoneCardFieldsSection');
+        const fieldsBox = el('zoneCardFields');
+        const fieldsLoading = el('zoneCardFieldsLoading');
+
+        /* The leaving zone's empty fields, as inputs in the popup. */
+        function renderFields(fields, fromZone) {
+            fieldsBox.innerHTML = '';
+            fieldsSection.classList.toggle('d-none', !fields.length);
+            el('zoneCardFieldsTitle').textContent = 'Fill in ' + (fromZone || 'this zone') + ' fields';
+
+            fields.forEach(function (field) {
+                const col = document.createElement('div');
+                col.className = 'col-md-6';
+                const id = 'zoneCardField_' + field.input;
+                const label = document.createElement('label');
+                label.className = 'form-label fw-bold small mb-1';
+                label.setAttribute('for', id);
+                label.textContent = field.label;
+                const input = document.createElement('input');
+                input.type = field.type === 'date' ? 'date' : 'text';
+                input.className = 'form-control';
+                input.id = id;
+                input.required = true;
+                input.dataset.fieldInput = field.input;
+                col.appendChild(label);
+                col.appendChild(input);
+                fieldsBox.appendChild(col);
+            });
+        }
+
+        function fieldValues() {
+            const values = {};
+            fieldsBox.querySelectorAll('[data-field-input]').forEach(function (input) {
+                values[input.dataset.fieldInput] = input.value;
+            });
+            return values;
+        }
+
+        function loadFields(card, lane) {
+            renderFields([], '');
+            fieldsLoading.classList.remove('d-none');
+            submitButton.disabled = true;
+
+            const query = new URLSearchParams({ project_id: card.projectId, zone_id: lane.id });
+
+            fetch('{{ route('zones.move-fields') }}?' + query.toString(), { headers: { 'Accept': 'application/json' } })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    // A popup opened since for another card is not this one's.
+                    if (!state || state.card !== card) {
+                        return;
+                    }
+                    renderFields(data.fields || [], card.zoneName);
+                })
+                .catch(function () {
+                    // The server checks again on Save & Move and names what is missing.
+                })
+                .then(function () {
+                    if (state && state.card === card) {
+                        fieldsLoading.classList.add('d-none');
+                        submitButton.disabled = false;
+                    }
+                });
+        }
 
         function clearLaneMarks() {
             document.querySelectorAll('.zone-lane-target, .zone-lane-over').forEach(function (lane) {
@@ -314,8 +400,14 @@
             errorBox.textContent = '';
             submitButton.disabled = false;
             submitButton.textContent = mode === 'move' ? 'Save & Move' : 'Save';
+            renderFields([], '');
+            fieldsLoading.classList.add('d-none');
 
             modal.show();
+
+            if (mode === 'move') {
+                loadFields(card, lane);
+            }
         }
 
         followUpBox.addEventListener('change', function () {
@@ -362,6 +454,17 @@
                 return;
             }
 
+            const emptyField = Array.prototype.find.call(
+                fieldsBox.querySelectorAll('[data-field-input]'),
+                function (input) { return !input.value; }
+            );
+
+            if (state.mode === 'move' && emptyField) {
+                showError('Fill in ' + emptyField.previousSibling.textContent + ' to move the project on.');
+                emptyField.focus();
+                return;
+            }
+
             if (assignmentChanged && !employeeSelect.value) {
                 showError('Choose a Funding Manager for the card note and follow-up.');
                 return;
@@ -380,7 +483,8 @@
                 const body = {
                     project_id: card.projectId,
                     zone_id: state.lane.id,
-                    note: reasonInput.value
+                    note: reasonInput.value,
+                    fields: fieldValues()
                 };
 
                 if (assignmentChanged) {
@@ -407,6 +511,14 @@
                 submitButton.disabled = false;
 
                 if (!result.ok) {
+                    // Fields emptied since the popup opened: ask for them here.
+                    if (result.data.requires === 'zone_fields' && Array.isArray(result.data.missing_fields)) {
+                        const typed = fieldValues();
+                        renderFields(result.data.missing_fields, card.zoneName);
+                        fieldsBox.querySelectorAll('[data-field-input]').forEach(function (input) {
+                            input.value = typed[input.dataset.fieldInput] || '';
+                        });
+                    }
                     showError(result.data.message);
                     return;
                 }

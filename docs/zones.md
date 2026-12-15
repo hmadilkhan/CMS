@@ -311,8 +311,8 @@ plain ASC in both MySQL and SQLite. Covered by `ZoneWorkflowTest`.
 Moving is the **only** write the board makes: `POST /zones/move` with
 `project_id`, `zone_id` and an optional `note`. Any zone is a valid destination,
 forwards or backwards, the archive included. A move to the zone the project is
-already in is refused with 422. **No zone move is gated on a project field** —
-see §7.
+already in is refused with 422. **Moving forward needs the fields of the zone
+being left** (since 2026-12-15) — see §7.
 
 **Dragging a card (2026-12-15).** A card can also be dragged to another column
 (NTP / M1 / M2, mouse only, never inside a box) or its Assigned To row clicked.
@@ -551,14 +551,37 @@ a zone in two ways, both offered straight from the `zones` table:
 A milestone fires once per project at most, so moving out and back in raises
 nothing new. See the Finance milestones section of `CLAUDE.md`.
 
-### No zone move is gated
+### Moving forward needs the zone's fields (since 2026-12-15)
 
-Zone moves stay free in both directions, the archive included. A zone field is
-something the funding side records, never something that blocks a zone move —
-the NTP Approval Date holds up a *department* move (it parks the project in
-Install Pending Document), never a zone one. A move may *raise* a finance
-milestone afterwards, but the move is already written by then and a milestone
-failure is only logged.
+Until 2026-12-15 no zone move was gated. Now (client request) a move **forward**
+out of a zone needs that zone's own tab fields filled - the fields of the zone
+being LEFT, as a department move needs its department's fields:
+
+| Leaving | Needs |
+|---|---|
+| Pre NTP | nothing |
+| NTP | NTP Submittal Date |
+| M1 | NTP Approval Date, M1 Submittal Date |
+| M2 | M1 Approval Date, M2 Submittal Date, M2 Approval Date |
+
+- `ZoneService::fieldsNeededToMove($project, $target)` is the rule: the empty
+  `tabFields()` of the current zone, or nothing when the target is not later in
+  `order` (a move back) or is the archive.
+- **Only `ZoneController::move` asks** - the board's drag popup, the Move Zone
+  button and the project page's zone bar all post there. The automatic moves
+  (enrolment, Permit Approval -> NTP, the backfills) call the service and are
+  never held.
+- A refusal is a 422 with `requires: zone_fields` and `missing_fields`
+  (`input`, `label`, `type`). The board popup asks `GET /zones/move-fields` on
+  drop and shows the empty fields as inputs; "Save & Move" sends them as
+  `fields[<input>]`, and they are written through the same code as the tab's
+  Save (`saveTabFields`: activity log, chase sync, date milestones) in the move's
+  transaction. The Move Zone button just shows the message.
+- Skipping a zone (NTP -> M2) asks only the zone being left, not the one skipped.
+
+A move may still *raise* a finance milestone afterwards; the move is already
+written by then and a milestone failure is only logged. The NTP Approval Date
+still holds up a *department* move too (Install Pending Document), as before.
 
 ---
 ## 8. Access

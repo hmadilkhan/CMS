@@ -94,6 +94,8 @@ class ZoneController extends Controller
             'follow_up' => 'nullable|boolean',
             'follow_up_date' => 'nullable|required_if:follow_up,1|date',
             'follow_up_note' => 'nullable|string|max:2000',
+            // The board popup's fields of the zone being left (fieldsNeededToMove).
+            'fields' => 'nullable|array',
         ], [
             'employee_id.required_if' => 'Choose a Funding Manager for the card.',
             'follow_up_date.required_if' => 'Pick a follow-up date, or untick Set Follow-up Date.',
@@ -101,6 +103,41 @@ class ZoneController extends Controller
 
         $project = Project::findOrFail($validated['project_id']);
         $withAssignment = ! empty($validated['with_assignment']);
+
+        // Moving forward needs the zone being left to have its fields filled
+        // (client, 2026-12-15). The popup may send them with the move; whatever
+        // is still empty refuses the move, before anything is written.
+        $leaving = $project->zone_id ? Zone::find($project->zone_id) : null;
+        $needed = $this->zones->fieldsNeededToMove($project, Zone::findOrFail($validated['zone_id']));
+        $fieldValues = [];
+
+        foreach ($needed as $input => $field) {
+            $raw = $request->input('fields.'.$input);
+            $value = $this->normalisedFieldValue($raw, $field);
+
+            if ($value === null && filled($raw)) {
+                return response()->json([
+                    'status' => 422,
+                    'message' => 'Please enter a valid '.$field['label'].'.',
+                ], 422);
+            }
+
+            if ($value !== null) {
+                $fieldValues[$input] = $value;
+            }
+        }
+
+        $stillMissing = array_diff_key($needed, $fieldValues);
+
+        if ($stillMissing !== []) {
+            return response()->json([
+                'status' => 422,
+                'requires' => 'zone_fields',
+                'message' => 'This project cannot move on from '.$leaving->name.' until these fields are filled in: '
+                    .implode(', ', array_column($stillMissing, 'label')).'.',
+                'missing_fields' => $this->fieldList($stillMissing),
+            ], 422);
+        }
 
         // Checked before the move, so a refused assignment never moves the project.
         if ($withAssignment && ! $assignments->isCandidate((int) $validated['employee_id'])) {
@@ -110,7 +147,11 @@ class ZoneController extends Controller
             ], 422);
         }
 
-        $moved = DB::transaction(function () use ($project, $validated, $withAssignment, $assignments, $request) {
+        $moved = DB::transaction(function () use ($project, $validated, $withAssignment, $assignments, $request, $leaving, $needed, $fieldValues) {
+            if ($fieldValues !== []) {
+                $this->saveTabFields($project, $leaving, $needed, $fieldValues);
+            }
+
             $moved = $this->zones->move(
                 $project,
                 (int) $validated['zone_id'],
@@ -145,6 +186,39 @@ class ZoneController extends Controller
             'status' => 200,
             'message' => 'Project moved to '.$zone->name.'.',
         ]);
+    }
+
+    /**
+     * What a move from the board needs filled first: the board popup asks on
+     * drop and shows these as inputs. Empty for a move back or to the archive.
+     */
+    public function moveFields(Request $request)
+    {
+        $validated = $request->validate([
+            'project_id' => 'required|integer|exists:projects,id',
+            'zone_id' => 'required|integer|exists:zones,id',
+        ]);
+
+        $project = Project::findOrFail($validated['project_id']);
+
+        return response()->json([
+            'fields' => $this->fieldList(
+                $this->zones->fieldsNeededToMove($project, Zone::findOrFail($validated['zone_id']))
+            ),
+        ]);
+    }
+
+    /** Tab fields as the browser needs them: input name, label and type. */
+    private function fieldList(array $fields): array
+    {
+        return collect($fields)
+            ->map(fn (array $field, string $input) => [
+                'input' => $input,
+                'label' => $field['label'],
+                'type' => $field['type'] ?? 'text',
+            ])
+            ->values()
+            ->all();
     }
 
     /** The follow-up date a move or assignment asked for, as Y-m-d, or null. */
@@ -273,6 +347,17 @@ class ZoneController extends Controller
             return $this->fieldsResponse($request, 422, 'Nothing to save.');
         }
 
+        $this->saveTabFields($project, $zone, $fields, $values);
+
+        return $this->fieldsResponse($request, 200, $zone->name.' fields saved.');
+    }
+
+    /**
+     * Write a zone tab's fields (already checked and normalised, keyed by input
+     * name) - from the tab's Save, or from the board popup's "Save & Move".
+     */
+    private function saveTabFields(Project $project, Zone $zone, array $fields, array $values): void
+    {
         $context = 'from the '.$zone->name.' zone';
         $columnUpdates = [];
 
@@ -323,8 +408,6 @@ class ZoneController extends Controller
 
         // A finance milestone may wait on one of these dates.
         app(FinanceMilestoneService::class)->triggerDateMilestones($project, array_keys($columnUpdates));
-
-        return $this->fieldsResponse($request, 200, $zone->name.' fields saved.');
     }
 
     /**

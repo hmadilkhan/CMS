@@ -142,6 +142,7 @@ Route::middleware('auth')->group(function () {
         Route::get('zones', [ZoneController::class, 'index'])->name('zones.index');
         Route::get('zones/board', [ZoneController::class, 'board'])->name('zones.board');
         Route::post('zones/move', [ZoneController::class, 'move'])->name('zones.move');
+        Route::get('zones/move-fields', [ZoneController::class, 'moveFields'])->name('zones.move-fields');
         Route::post('zones/fields', [ZoneController::class, 'fields'])->name('zones.fields');
         Route::post('zones/assign', [ZoneController::class, 'assign'])->name('zones.assign');
     });
