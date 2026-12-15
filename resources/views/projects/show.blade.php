@@ -2603,6 +2603,42 @@
                 transform: none !important;
             }
         }
+
+        /* Phone / tablet: the tab content sat 4px from the screen edge (the
+           desktop gutter); give it the same breathing room as the tab bar. */
+        @media (max-width: 768px) {
+            #project-show-page.project-workspace-redesign .project-content-shell {
+                padding: 0 1rem;
+            }
+        }
+
+        /* Below 576px the adders fields stack; the desktop mt-5 left a 3rem gap
+           between each one. */
+        @media (max-width: 575.98px) {
+            #project-show-page #addersForm > [class*="col-"] {
+                margin-top: 0.75rem !important;
+            }
+
+            #project-show-page #addersForm #btnAdder {
+                margin-top: 0.25rem !important;
+            }
+        }
+
+        /* Estimated & Actual Project Costs: the inputs are w-50 of a cell that is
+           already narrow below desktop, which cut figures like 37,835.50. */
+        @media (max-width: 991.98px) {
+            #project-show-page .project-cost-panel .table input.form-control.w-50 {
+                width: 100% !important;
+                min-width: 7.5rem;
+            }
+        }
+
+        /* Stacked on a phone, the Actual column's divider is a stray line. */
+        @media (max-width: 575.98px) {
+            #project-show-page .project-cost-panel .border-start {
+                border-left: 0 !important;
+            }
+        }
     </style>
     <link rel="stylesheet" href="https://cdn.ckeditor.com/ckeditor5/42.0.0/ckeditor5.css">
     <div id="project-show-page" class="project-workspace-redesign">
@@ -3525,6 +3561,7 @@
                             </div>
                             </hr>
                         @endif
+                        <div class="table-responsive">
                         <table id="adderTable" class="table table-bordered table-striped text-white">
                             <thead>
                                 <tr>
@@ -3556,6 +3593,7 @@
                                 @endforeach
                             </tbody>
                         </table>
+                        </div>
                     </form>
                 </div>
             </div>
@@ -3783,7 +3821,7 @@
                                                                         class="text-danger message mt-2"></div>
                                                                 </div>
                                                             </div>
-                                                            <div class="col-sm-12 mb-3">
+                                                            <div class="col-sm-12 mb-3 d-none d-md-block">
                                                                 <button id="btnEmail" type="submit"
                                                                     class="btn btn-dark me-1 mt-1 w-sm-100"><i
                                                                         class="icofont-arrow-left me-2 fs-6"></i>Send
@@ -3798,6 +3836,10 @@
                                         <div class="col-md-6 main-container"
                                             style="font-size: 15px;text-align: justify;text-justify: inter-word;">
                                             <textarea id="editor" name="content" class="form-control" rows="5"></textarea>
+                                            {{-- Phone: the columns stack, so Send goes under the message, not above it. --}}
+                                            <button id="btnEmailMobile" type="submit"
+                                                class="btn btn-dark mt-3 w-100 d-md-none"><i
+                                                    class="icofont-arrow-left me-2 fs-6"></i>Send Email</button>
                                         </div>
                                     </div>
                                 </form>
@@ -3983,7 +4025,7 @@
                                             <div class="row">
                                                 <div class="col-md-7">
                                                     <div class="card">
-                                                        <div class="card-body">
+                                                        <div class="card-body table-responsive">
                                                             <table class="table">
                                                                 <thead class="bg-light">
                                                                     <th>Department Name</th>
@@ -4728,7 +4770,7 @@
     $("#emailform").submit(function(e) {
         e.preventDefault();
 
-        const $emailButton = $("#btnEmail");
+        const $emailButton = $("#btnEmail, #btnEmailMobile");
         $emailButton.attr('disabled', true);
 
         if (window.editor) {

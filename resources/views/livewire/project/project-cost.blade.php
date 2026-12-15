@@ -1,4 +1,4 @@
-<div>
+<div class="project-cost-panel">
     <div x-data="{ show: @entangle('showMessage') }" x-show="show" x-transition x-init="$watch('show', value => { if (value) setTimeout(() => show = false, 3000) })"
         class="alert alert-{{ $messageType == 'success' ? 'success' : 'danger' }}">
         {{ $message }}
