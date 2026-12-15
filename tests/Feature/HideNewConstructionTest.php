@@ -68,6 +68,8 @@ class HideNewConstructionTest extends TestCase
         if ($ghost) {
             $employee = Employee::create(['name' => 'Emp '.$name, 'code' => 'E-'.$name, 'email' => strtolower($name).'@example.com', 'phone' => '555']);
             Task::create(['project_id' => $project->id, 'employee_id' => $employee->id, 'department_id' => 4, 'sub_department_id' => 9]);
+            // On the Pre-Inspection lane: install date entered, MSA request open.
+            $project->update(['solar_install_date' => now()->toDateString(), 'pre_inspection_lane_at' => now()]);
         }
 
         return $project;

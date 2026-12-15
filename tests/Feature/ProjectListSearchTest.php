@@ -42,8 +42,9 @@ class ProjectListSearchTest extends TestCase
     }
 
     /**
-     * A ghost project: it reached Permitting (department 4) and never went past
-     * department 7, which is what ghostProjects() looks for.
+     * A ghost project: its Solar Install Date was entered (stamped onto the
+     * Pre-Inspection lane) and its MSA request is still open, which is what
+     * ghostProjects() looks for.
      */
     private function ghostProject(string $projectName, string $lastName, string $phone = '555-000-0000'): Project
     {
@@ -78,6 +79,8 @@ class ProjectListSearchTest extends TestCase
             'budget' => 28000,
             'start_date' => now()->subYear()->toDateString(),
             'end_date' => now()->toDateString(),
+            'solar_install_date' => now()->toDateString(),
+            'pre_inspection_lane_at' => now(),
         ]);
 
         $employee = Employee::create([

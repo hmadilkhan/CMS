@@ -1217,8 +1217,9 @@ class AiServicesTest extends TestCase
 
         $this->assertTrue($validation['approved'], $validation['reason'] ?? '');
         $this->assertStringContainsString('"projects"."sub_department_id" = ?', $sql);
-        $this->assertStringContainsString('ghost_tasks', $sql);
-        $this->assertStringContainsString('"later_tasks"."department_id" >= ?', $sql);
+        // The board's Pre-Inspection lane rule (Project::scopeInPreInspectionLane).
+        $this->assertStringContainsString('"projects"."pre_inspection_lane_at" is not null', $sql);
+        $this->assertStringContainsString('"projects"."msa_request_number" is null', $sql);
         $this->assertStringContainsString('project_age_days', $sql);
         $this->assertStringContainsString('order by julianday', $sql);
         $this->assertContains(21, $preview['bindings']);

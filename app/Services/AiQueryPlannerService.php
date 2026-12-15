@@ -686,7 +686,8 @@ This is a solar energy installation company CRM. Use these term-to-column mappin
 - "production value" → production_value_achieved
 
 ### Project Status Terms
-- "ghost project" / "pre-inspection lane" / "ghost" → projects where sub_department is "Pre-Inspection Lane"
+- "ghost project" / "pre-inspection lane" / "ghost" → the PTO Pre-Inspection lane: projects whose Solar Install Date is entered but whose MSA request (msa_request_date + msa_request_number) is not both filled yet (no project sits in that sub_department)
+- "MSA request" / "MSA request date" / "MSA number" → projects.msa_request_date, projects.msa_request_number (PTO department)
 - "active projects" → filter status = 'active' or check tasks/sub_departments
 
 ### Finance / Cost Columns (table: customer_finances, projects)

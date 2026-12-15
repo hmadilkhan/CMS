@@ -413,8 +413,7 @@
                     $subdepartment->id == 21
                         ? $ghostProjects
                             ->filter(function ($project) {
-                                return !empty($project->assignedPerson[0]) &&
-                                    $project->assignedPerson[0]->status == 'In-Progress';
+                                return !empty($project->assignedPerson[0]);
                             })
                             ->count()
                         : count($collections);
@@ -603,8 +602,10 @@
                         @if (count($ghostProjects) > 0)
                             @foreach ($ghostProjects as $project)
                                 {{-- Same guard the lane's count uses: a ghost project with no
-                                     task assigned would otherwise blow up the whole board. --}}
-                                @if (!empty($project->assignedPerson[0]) && $project->assignedPerson[0]->status == 'In-Progress')
+                                     task assigned would otherwise blow up the whole board.
+                                     Which statuses show (In-Progress, Hold) is the lane's
+                                     query, Project::scopeInPreInspectionLane(). --}}
+                                @if (!empty($project->assignedPerson[0]))
                                     @php
                                         $acceptanceStatus = 'Not Initiated';
                                         $acceptanceClass = '';

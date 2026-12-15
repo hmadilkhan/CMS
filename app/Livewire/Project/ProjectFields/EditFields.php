@@ -98,6 +98,12 @@ class EditFields extends Component
 
     public $pto_approval_date;
 
+    // The MSA request: with both filled the project leaves the PTO
+    // department's Pre-Inspection lane (Project::scopeInPreInspectionLane).
+    public $msa_request_date;
+
+    public $msa_request_number;
+
     // EIGHT DEPARTMENT
     public $coc_packet_mailed_out_date;
 
@@ -119,7 +125,15 @@ class EditFields extends Component
     public function mount()
     {
         $this->projectId = $this->project->id;
-        $this->departmentId = $this->project->department_id;
+        // The form is the department the project is in - except the PTO tab of
+        // a project opened from the Pre-Inspection (ghost) lane, which is PTO's
+        // own form wherever the project is: that is where the MSA request is
+        // filed, usually while the project is still in Installation or later.
+        // It used to fall back to the current department here too, so the PTO
+        // tab of a ghost card showed (and saved) another department's fields.
+        $this->departmentId = $this->ghost === 'ghost' && (int) $this->departmentId === 7
+            ? 7
+            : $this->project->department_id;
         $this->project = Project::with('customer', 'customer.finances', 'customer.finances.finance', 'customer.finances.term', 'customer.finances.apr')->findOrFail($this->projectId);
         $this->production_requirement = $this->project->customer->finances->finance->production_requirements;
 
@@ -169,6 +183,8 @@ class EditFields extends Component
         // SEVENTH DEPARTMENT
         $this->pto_submission_date = $this->project->pto_submission_date;
         $this->pto_approval_date = $this->project->pto_approval_date;
+        $this->msa_request_date = $this->project->msa_request_date;
+        $this->msa_request_number = $this->project->msa_request_number;
 
         // EIGHT DEPARTMENT
         $this->coc_packet_mailed_out_date = $this->project->coc_packet_mailed_out_date;
@@ -421,9 +437,24 @@ class EditFields extends Component
         }
 
         if ($this->departmentId == 7) {
+            $this->validate([
+                'msa_request_date' => 'nullable|date',
+                'msa_request_number' => 'nullable|string|max:255',
+            ]);
+
+            // A project not in PTO yet (opened from the Pre-Inspection lane)
+            // files its MSA request only; the PTO dates wait for PTO itself.
+            if ($this->ptoDatesEditable()) {
+                $updateItems = array_merge($updateItems, [
+                    'pto_submission_date' => $this->pto_submission_date,
+                    'pto_approval_date' => $this->pto_approval_date,
+                ]);
+            }
+
             $updateItems = array_merge($updateItems, [
-                'pto_submission_date' => $this->pto_submission_date,
-                'pto_approval_date' => $this->pto_approval_date,
+                // An emptied date input posts "", which a DATE column refuses.
+                'msa_request_date' => $this->msa_request_date ?: null,
+                'msa_request_number' => trim((string) $this->msa_request_number) === '' ? null : trim((string) $this->msa_request_number),
             ]);
         }
 
@@ -452,6 +483,7 @@ class EditFields extends Component
         // Read before the write: the update below is a query-builder mass
         // update, so the model never sees the previous values.
         $previousDates = $project->only(ProjectDateChangeNotifier::watchedFields());
+        $previousInstallDate = $project->solar_install_date;
 
         try {
             Project::where('id', $this->projectId)->update($updateItems);
@@ -459,6 +491,11 @@ class EditFields extends Component
                 $this->project->customer()->update($customerUpdateItems);
             }
             $this->project->refresh();
+            // First Solar Install Date: the project joins the PTO department's
+            // Pre-Inspection lane until its MSA request is filed.
+            if (array_key_exists('solar_install_date', $updateItems)) {
+                $this->project->enterPreInspectionLaneOnInstall($previousInstallDate);
+            }
             app(FinanceMilestoneService::class)->triggerDateMilestones($this->project, array_keys($updateItems));
             // The sub-contractor's Labor Payable is raised the first time the
             // Inspection Approval Date is entered - not on every later save of
@@ -498,6 +535,16 @@ class EditFields extends Component
             $this->messageType = 'error';
             // dd($e->getMessage());
         }
+    }
+
+    /**
+     * The PTO Submission / Approval Dates are filled while the project is in
+     * PTO. From the Pre-Inspection lane (project still in an earlier
+     * department, or past PTO) the PTO tab is open for the MSA request only.
+     */
+    public function ptoDatesEditable(): bool
+    {
+        return (int) $this->project->department_id === 7;
     }
 
     public function render()

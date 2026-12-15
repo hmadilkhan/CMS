@@ -242,6 +242,54 @@ class Project extends Model
         return $query->where('projects.is_adu', 0);
     }
 
+    /** The Archived department, where a cancelled or finished project goes. */
+    public const ARCHIVED_DEPARTMENT_ID = 9;
+
+    /**
+     * The Pre-Inspection lane of the PTO department (client, 2026-12-15): the
+     * projects whose Solar Install Date has been entered and whose MSA request
+     * (PTO's MSA Request Date + MSA Request Number) is not both filled yet. No
+     * project sits in this lane: it is a list the PTO team works from, whatever
+     * department the project is in - PTO or past it included.
+     *
+     * - Only projects stamped `pre_inspection_lane_at` (install date entered
+     *   from 2026-12-15 on); older projects stay off it, by client decision.
+     * - In-Progress and Hold projects show; a cancelled or archived one does not.
+     *   The status is the project's LATEST task's, as everywhere else.
+     */
+    public function scopeInPreInspectionLane($query)
+    {
+        return $query
+            ->whereNotNull('projects.pre_inspection_lane_at')
+            ->whereNotNull('projects.solar_install_date')
+            ->where(function ($q) {
+                $q->whereNull('projects.msa_request_date')
+                    ->orWhereNull('projects.msa_request_number')
+                    ->orWhereRaw("TRIM(projects.msa_request_number) = ''");
+            })
+            ->where('projects.department_id', '!=', self::ARCHIVED_DEPARTMENT_ID)
+            ->whereIn(
+                \Illuminate\Support\Facades\DB::raw('(select latest_task.status from tasks as latest_task where latest_task.project_id = projects.id and latest_task.deleted_at is null order by latest_task.id desc limit 1)'),
+                ['In-Progress', 'Hold']
+            );
+    }
+
+    /**
+     * Puts a project on the Pre-Inspection lane the first time its Solar
+     * Install Date is entered. A date that was already on file, a later edit of
+     * it, or a re-entry after clearing it changes nothing - the stamp is set
+     * once. Takes the date as it was before the save.
+     */
+    public function enterPreInspectionLaneOnInstall($previousInstallDate): void
+    {
+        if (! empty($previousInstallDate) || empty($this->solar_install_date) || $this->pre_inspection_lane_at) {
+            return;
+        }
+
+        static::whereKey($this->id)->update(['pre_inspection_lane_at' => now()]);
+        $this->pre_inspection_lane_at = now();
+    }
+
     /** True when a board request asked to hide New Construction projects. */
     public static function hidesNewConstruction(?\Illuminate\Http\Request $request): bool
     {

@@ -60,6 +60,8 @@ return [
                 'final_inspection_date',
                 'pto_submission_date',
                 'pto_approval_date',
+                'msa_request_date',
+                'msa_request_number',
                 'coc_packet_mailed_out_date',
                 'system_activation_date',
                 'placards_ordered',

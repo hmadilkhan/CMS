@@ -438,17 +438,13 @@ class AiSqlBuilderService
             $this->ensureJoin($query, 'tasks', 'tasks.project_id', '=', 'projects.id');
             $this->ensureJoin($query, 'employees', 'tasks.employee_id', '=', 'employees.id');
 
-            $ghostProjectIds = DB::table('tasks as ghost_tasks')
-                ->select('ghost_tasks.project_id')
-                ->where('ghost_tasks.department_id', 4)
-                ->whereNotExists(function ($existsQuery) {
-                    $existsQuery->select(DB::raw(1))
-                        ->from('tasks as later_tasks')
-                        ->whereColumn('later_tasks.project_id', 'ghost_tasks.project_id')
-                        ->where('later_tasks.department_id', '>=', 7)
-                        ->where('later_tasks.department_id', '!=', 9);
-                })
-                ->groupBy('ghost_tasks.project_id');
+            // The same rule as the board's Pre-Inspection lane (Solar Install
+            // Date entered, MSA request not both filled), so the assistant and
+            // the board always list the same projects.
+            $ghostProjectIds = \App\Models\Project::query()
+                ->inPreInspectionLane()
+                ->select('projects.id')
+                ->toBase();
 
             $ageExpression = DB::connection()->getDriverName() === 'sqlite'
                 ? "julianday(COALESCE(projects.pto_approval_date, date('now'))) - julianday(customers.sold_date)"

@@ -172,6 +172,14 @@
             <label for="pto_approval_date" class="form-label">PTO Approval Date</label>
             <input disabled class="form-control" type="date" value="{{ $project->pto_approval_date }}">
         </div>
+        <div class="col-sm-6 mb-3 ">
+            <label for="msa_request_date" class="form-label">MSA Request Date</label>
+            <input disabled class="form-control" type="date" value="{{ $project->msa_request_date }}">
+        </div>
+        <div class="col-sm-6 mb-3 ">
+            <label for="msa_request_number" class="form-label">MSA Request Number</label>
+            <input disabled class="form-control" type="text" value="{{ $project->msa_request_number }}">
+        </div>
     @endif
     @if ($departmentId == 8)
         <div class="col-sm-6 mb-3 ">

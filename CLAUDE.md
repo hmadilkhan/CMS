@@ -720,10 +720,24 @@ middleware, and the embedded flag is a view flag, not an access flag.
 
 The board (`projects.index` → `projects.project-list`, fed by
 `ProjectController::projectQuery()`) draws one lane per sub-department, **except
-the Pre-Inspection lane (sub-department 21)**: that lane is not a real
+the Pre-Inspection lane (sub-department 21, PTO)**: that lane is not a real
 sub-department any project sits in — it is filled by `ProjectController::ghostProjects()`,
-a separate query for projects that reached Permitting (department 4) and never
-went past department 7. It shows only the ones whose current task is In-Progress.
+a separate query. **Rule (client, 2026-12-15), `Project::scopeInPreInspectionLane()`:**
+a project shows from the first time its **Solar Install Date** is entered
+(`EditFields` stamps `projects.pre_inspection_lane_at`, via
+`Project::enterPreInspectionLaneOnInstall`) until BOTH PTO fields **MSA Request
+Date** and **MSA Request Number** are filled - in whatever department it is,
+PTO and past it included. In-Progress and Hold show; Cancelled / Archived (dept
+9) do not. **Only projects stamped from that release on** - older install dates
+were deliberately not backfilled (client: new projects only). It used to be
+"reached Permitting, not past PTO, In-Progress". The assistant's
+`project_pre_inspection_or_ghost_list` reuses the same scope.
+
+The ghost card opens `projects/{id}/ghost`, whose PTO tab is editable. That tab's
+`EditFields` keeps department 7 there (it used to fall back to the project's
+current department, so the PTO tab showed another department's form); while the
+project is not in PTO it saves the MSA request only, the PTO dates read-only.
+Covered by `PreInspectionLaneTest`.
 
 Two consequences, both of which were bugs and are now fixed — keep them that way:
 

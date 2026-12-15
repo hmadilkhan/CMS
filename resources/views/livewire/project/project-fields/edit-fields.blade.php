@@ -348,20 +348,49 @@
                 @endif
             @endif
             @if ($departmentId == 7)
+                {{-- From the Pre-Inspection lane (project not in PTO) only the MSA
+                     request is filed here; the PTO dates are shown, not edited. --}}
+                @if ($this->ptoDatesEditable())
+                    <div class="col-sm-4 mb-3 ">
+                        <label for="pto_submission_date" class="form-label">PTO Submission Date</label>
+                        <input class="form-control" type="date" id="pto_submission_date" name="pto_submission_date"
+                            wire:model="pto_submission_date">
+                        @error('pto_submission_date')
+                            <div id="pto_submission_date_message" class="text-danger message mt-2">{{ $message }}</div>
+                        @enderror
+                    </div>
+                    <div class="col-sm-4 mb-3 ">
+                        <label for="pto_approval_date" class="form-label">PTO Approval Date</label>
+                        <input class="form-control" type="date" id="pto_approval_date" name="pto_approval_date"
+                            wire:model="pto_approval_date">
+                        @error('pto_approval_date')
+                            <div id="pto_approval_date_message" class="text-danger message mt-2">{{ $message }}</div>
+                        @enderror
+                    </div>
+                @else
+                    <div class="col-sm-4 mb-3 ">
+                        <label class="form-label">PTO Submission Date</label>
+                        <input disabled class="form-control" type="date" value="{{ $project->pto_submission_date }}">
+                    </div>
+                    <div class="col-sm-4 mb-3 ">
+                        <label class="form-label">PTO Approval Date</label>
+                        <input disabled class="form-control" type="date" value="{{ $project->pto_approval_date }}">
+                    </div>
+                @endif
                 <div class="col-sm-4 mb-3 ">
-                    <label for="pto_submission_date" class="form-label">PTO Submission Date</label>
-                    <input class="form-control" type="date" id="pto_submission_date" name="pto_submission_date"
-                        wire:model="pto_submission_date">
-                    @error('pto_submission_date')
-                        <div id="pto_submission_date_message" class="text-danger message mt-2">{{ $message }}</div>
+                    <label for="msa_request_date" class="form-label">MSA Request Date</label>
+                    <input class="form-control" type="date" id="msa_request_date" name="msa_request_date"
+                        wire:model="msa_request_date">
+                    @error('msa_request_date')
+                        <div id="msa_request_date_message" class="text-danger message mt-2">{{ $message }}</div>
                     @enderror
                 </div>
                 <div class="col-sm-4 mb-3 ">
-                    <label for="pto_approval_date" class="form-label">PTO Approval Date</label>
-                    <input class="form-control" type="date" id="pto_approval_date" name="pto_approval_date"
-                        wire:model="pto_approval_date">
-                    @error('pto_approval_date')
-                        <div id="pto_approval_date_message" class="text-danger message mt-2">{{ $message }}</div>
+                    <label for="msa_request_number" class="form-label">MSA Request Number</label>
+                    <input class="form-control" type="text" id="msa_request_number" name="msa_request_number"
+                        wire:model="msa_request_number" maxlength="255">
+                    @error('msa_request_number')
+                        <div id="msa_request_number_message" class="text-danger message mt-2">{{ $message }}</div>
                     @enderror
                 </div>
             @endif

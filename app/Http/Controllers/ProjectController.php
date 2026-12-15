@@ -1803,18 +1803,10 @@ class ProjectController extends Controller
 
     public function ghostProjects(?Request $request = null)
     {
-        // Fetch the project IDs that meet your condition
-        $projectIds = Task::where('department_id', 4) // Ensure it was in department 4 at least once
-            ->whereNotExists(function ($query) {
-                $query->select(DB::raw(1))
-                    ->from('tasks as t')
-                    ->whereColumn('t.project_id', 'tasks.project_id')
-                    ->whereIn('t.department_id', Department::withTrashed()->after(7, true)->pluck('id'))
-                    ->where('t.department_id', '!=', 9); // Exclude if moved to department 7 or beyond (in the department sequence), but ignore archived department 9
-            })
-            ->groupBy('project_id')
-            ->pluck('project_id'); // Get the relevant project IDs
-
+        // The Pre-Inspection lane (client, 2026-12-15): Solar Install Date
+        // entered, MSA request not both filled yet - see
+        // Project::scopeInPreInspectionLane(). It used to be "reached
+        // Permitting, not yet past PTO".
         $query = Project::with('customer', 'customer.salespartner', 'department', 'subdepartment', 'assignedPerson', 'assignedPerson.employee', 'task', 'notes')
             ->join('customers', 'customers.id', '=', 'projects.customer_id')
             ->select('projects.*');
@@ -1828,7 +1820,7 @@ class ProjectController extends Controller
         $query->withCount(['emails as viewed_emails_count' => function ($query) {
             $query->where('is_view', 1);
         }]);
-        $query->whereIn('projects.id', $projectIds);
+        $query->inPreInspectionLane();
 
         // Same search box as every other lane - `customers` is already joined
         // above, so the customer fields are matched on that join.
