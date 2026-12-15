@@ -1163,7 +1163,7 @@ the user has never seen is on.
   on it in `via()` (the bell/`database` entry always goes). `acceptance_review_sent`
   is a direct send in `ProjectController`, gated the same way.
 - **Which templates appear:** those flagged `'per_user' => true` in
-  `config/notification_templates.php` (12 today). `acceptance_review_status`
+  `config/notification_templates.php` (13 today). `acceptance_review_status`
   (fixed engineering@ address) and `finance_milestone_triggered` (recipient list)
   go to no user, so they have no switch and always send. **A new template that
   goes to one user must be flagged `per_user` AND its notification must call
@@ -1204,6 +1204,23 @@ so a date can be in one list only; write sites read the old values through
 `ProjectDateChangeNotifier::watchedFields()` (both lists) - never
 `array_keys(TRACKED_FIELDS)`, or a date only in `FUNDING_MANAGER_EMAILS` looks
 newly entered on every save. Covered by `M2SubmittalReadyEmailTest`.
+
+**Daily Follow Ups (6 AM)** (`daily_follow_ups`, per user, on by default -
+client, 2026-12-15): every morning at 6 AM `America/Los_Angeles` (PST and PDT,
+`app/Console/Kernel.php`) each employee gets their open `project_follow_ups`
+(status not Resolved, project not deleted) due **that day and overdue**, in two
+tables (Due today / Overdue: project link, lane or zone, notes, due). Later
+dates are never listed; an employee with nothing due by the day gets no email
+(client decision). Brain `DailyFollowUpDigestService`, command
+`php artisan followups:daily-digest [--dry-run] [--date=YYYY-MM-DD]`,
+notification `DailyFollowUpsNotification`. The tables are passed as one HTML
+placeholder (`{follow_ups}`) built on a single line with the notes escaped:
+the mail layout is Markdown, and an indented line or blank line would turn it
+into a code block. **Needs the scheduler cron** (`schedule:run` every minute) -
+on 2026-12-15 live had none (`crontab -l` empty, no email fetched since
+2026-11-04); turning it on also starts the other scheduled jobs. Mail is sent
+synchronously, one per employee; a failure is logged and the rest still go.
+Covered by `DailyFollowUpDigestTest`.
 
 ## Email template tags — per record, not per email
 

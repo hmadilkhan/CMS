@@ -153,6 +153,31 @@ return [
             .'<p><a href="{project_url}">View Project</a></p>',
     ],
 
+    'daily_follow_ups' => [
+        'per_user' => true,
+        'name' => 'Daily Follow Ups (6 AM)',
+        'group' => 'Projects',
+        'description' => 'Sent at 6 AM Pacific to each employee with open follow ups due that day or overdue. Not sent when there are none.',
+        'records' => [],
+        'placeholders' => [
+            'recipient_name' => 'Name of the employee receiving the email',
+            'digest_date' => 'The day, e.g. Tuesday, Dec 15',
+            'due_today_count' => 'How many follow ups are due today',
+            'overdue_count' => 'How many older follow ups are still open',
+            'total_count' => 'Due today + overdue',
+            'follow_ups' => 'The two tables (Due today, Overdue): project link, lane, what to do, due',
+            'dashboard_url' => 'Link to the employee\'s dashboard',
+            'settings_url' => 'Link to the profile page, where this email is switched off',
+        ],
+        'subject' => 'Your follow ups for {digest_date} ({total_count})',
+        'body' => '<p>Good morning {recipient_name},</p>'
+            .'<p>You have <strong>{due_today_count} follow up(s) due today</strong> and <strong>{overdue_count} overdue</strong>.</p>'
+            .'{follow_ups}'
+            .'<p>Mark a follow up resolved from your dashboard once it is done.</p>'
+            .'<p><a href="{dashboard_url}">Open my dashboard</a></p>'
+            .'<p style="font-size:12px;color:#888;">You get this email because Daily Follow Ups is on in your profile. <a href="{settings_url}">Turn this email off in your notification settings</a>.</p>',
+    ],
+
     'note_mentioned' => [
         'per_user' => true,
         'name' => 'Mentioned in a Project Note',

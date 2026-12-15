@@ -28,6 +28,12 @@ class Kernel extends ConsoleKernel
         // $schedule->command('app:fetch-emails')->timezone('Asia/Karachi')->dailyAt('09:00');
         // $schedule->command('app:fetch-emails')->timezone('Asia/Karachi')->dailyAt('18:00');
         $schedule->command('app:fetch-emails')->timezone('Asia/Karachi')->hourly();
+
+        // Each employee's follow ups due today + overdue, 6 AM Pacific (PST and PDT).
+        $schedule->command('followups:daily-digest')
+            ->timezone('America/Los_Angeles')
+            ->dailyAt('06:00')
+            ->withoutOverlapping(60);
     }
 
     /**
