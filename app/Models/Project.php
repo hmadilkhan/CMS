@@ -274,6 +274,26 @@ class Project extends Model
             );
     }
 
+    /** Whether this project is on the PTO department's Pre-Inspection lane now. */
+    public function isInPreInspectionLane(): bool
+    {
+        return static::whereKey($this->id)->inPreInspectionLane()->exists();
+    }
+
+    /**
+     * Whether the PTO tab of this project's page carries PTO's own form (the
+     * MSA request) although the project is in another department: opened from
+     * the Pre-Inspection lane card, or on that lane however it was opened.
+     */
+    public static function opensPtoFormFor(self $project, ?string $ghost): bool
+    {
+        if ((int) $project->department_id === 7) {
+            return true;
+        }
+
+        return $ghost === 'ghost' || $project->isInPreInspectionLane();
+    }
+
     /**
      * Puts a project on the Pre-Inspection lane the first time its Solar
      * Install Date is entered. A date that was already on file, a later edit of

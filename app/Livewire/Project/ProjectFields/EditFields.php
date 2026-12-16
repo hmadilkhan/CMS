@@ -126,12 +126,14 @@ class EditFields extends Component
     {
         $this->projectId = $this->project->id;
         // The form is the department the project is in - except the PTO tab of
-        // a project opened from the Pre-Inspection (ghost) lane, which is PTO's
-        // own form wherever the project is: that is where the MSA request is
-        // filed, usually while the project is still in Installation or later.
-        // It used to fall back to the current department here too, so the PTO
-        // tab of a ghost card showed (and saved) another department's fields.
-        $this->departmentId = $this->ghost === 'ghost' && (int) $this->departmentId === 7
+        // a project on the Pre-Inspection lane, which is PTO's own form wherever
+        // the project is: that is where the MSA request is filed, usually while
+        // the project is still in Installation. Decided by the project, not by
+        // how the page was opened: the same project is also a card in its own
+        // lane, and every other link to it (search, dashboard, emails) has no
+        // "/ghost", so the MSA could not be filed from those (2026-12-16).
+        $this->departmentId = (int) $this->departmentId === 7
+            && Project::opensPtoFormFor($this->project, $this->ghost)
             ? 7
             : $this->project->department_id;
         $this->project = Project::with('customer', 'customer.finances', 'customer.finances.finance', 'customer.finances.term', 'customer.finances.apr')->findOrFail($this->projectId);

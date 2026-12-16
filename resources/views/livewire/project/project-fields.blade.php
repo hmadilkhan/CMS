@@ -1,7 +1,11 @@
 <div>
+    {{-- Editable: the department the project is in, and the PTO tab while the
+         project is on the Pre-Inspection lane (its MSA request) - however the
+         page was opened. See Project::opensPtoFormFor(). --}}
     @php
         $showEditFields =
-            (($ghost == 'ghost' && $departmentId == 7) || ($ghost != 'ghost' && $departmentId == $projectDepartmentId))
+            ($departmentId == $projectDepartmentId
+                || ($departmentId == 7 && \App\Models\Project::opensPtoFormFor($project, $ghost)))
             && !auth()->user()?->isZoneOnlyUser();
     @endphp
     {{-- A Funding-Manager-only user reads every department's fields, never edits them. --}}

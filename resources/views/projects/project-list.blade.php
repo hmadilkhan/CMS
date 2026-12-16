@@ -622,7 +622,7 @@
                                             }
                                         }
                                     @endphp
-                                    <a href="{{ url('projects/' . $project->id . '/ghost') }}"
+                                    <a href="{{ url('projects/' . $project->id . '/ghost') . '?department=7' }}"
                                         class="col-xxxl-3 col-xxl-3 col-xl-4 col-lg-4 col-md-6 col-sm-12 project-link"
                                         style="cursor:pointer; min-width: 320px; max-width: 380px; padding: 0.5rem;">
                                         <div class="card project-card border-0">

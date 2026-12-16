@@ -239,4 +239,45 @@ class PreInspectionLaneTest extends TestCase
         // but if it did, it is the project's own department, as before.
         $this->fields($admin, $project, '', 7)->assertSet('departmentId', 5);
     }
+
+    /**
+     * Client, 2026-12-16: "I cannot edit the MSA fields". The PTO form opened
+     * only when the URL carried "/ghost"; the same project is also a card in
+     * its own Installation lane, and search / dashboard / email links have no
+     * "/ghost" - from all of those the MSA fields were read-only.
+     */
+    public function test_a_project_on_the_lane_files_its_msa_from_any_link_to_its_page(): void
+    {
+        $admin = $this->superAdmin();
+        $project = $this->onLane('Plainlink');
+
+        $this->fields($admin, $project, '', 7)
+            ->assertSet('departmentId', 7)
+            ->set('msa_request_date', '2026-12-16')
+            ->set('msa_request_number', 'MSA-901')
+            ->call('updateProjectFields')
+            ->assertSet('messageType', 'success');
+
+        $fresh = $project->fresh();
+        $this->assertSame('MSA-901', $fresh->msa_request_number);
+        $this->assertSame([], $this->lane());
+    }
+
+    public function test_the_pto_tab_shows_the_msa_form_on_the_lane_and_read_only_off_it(): void
+    {
+        $admin = $this->superAdmin();
+        $onLane = $this->onLane('Tabon');
+        $offLane = $this->project('Taboff');
+
+        $tab = fn (Project $project, string $ghost) => Livewire::actingAs($admin)->test(\App\Livewire\Project\ProjectFields::class, [
+            'project' => $project, 'taskId' => 1, 'departmentId' => 7,
+            'projectDepartmentId' => $project->department_id, 'ghost' => $ghost, 'viewSource' => 'crm',
+        ])->html();
+
+        $this->assertStringContainsString('wire:model="msa_request_date"', $tab($onLane, ''));
+        $this->assertStringContainsString('wire:model="msa_request_date"', $tab($onLane, 'ghost'));
+        // Not on the lane and not in PTO: the PTO tab stays read-only.
+        $this->assertStringNotContainsString('wire:model="msa_request_date"', $tab($offLane, ''));
+    }
+
 }

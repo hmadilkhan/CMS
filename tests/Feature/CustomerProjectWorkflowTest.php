@@ -786,4 +786,22 @@ class CustomerProjectWorkflowTest extends TestCase
             ->assertOk()->assertSee('Plainjob')->assertDontSee('Builderjob')
             ->assertSee('id="projectListHiddenNc" data-count="1"', false);
     }
+
+    /** The Pre-Inspection lane's card opens the project on its PTO tab, where the MSA request is filed. */
+    public function test_the_pre_inspection_lane_card_opens_the_pto_tab(): void
+    {
+        $admin = $this->superAdmin();
+        $basics = $this->seedProjectBasics();
+        $this->actingAs($admin)->post(route('customers.store'), [...$this->validCustomerPayload($basics), 'first_name' => 'Lanecard']);
+        $project = Project::latest('id')->first();
+        $project->update(['solar_install_date' => now()->toDateString(), 'pre_inspection_lane_at' => now()]);
+
+        Department::firstOrCreate(['id' => 7], ['name' => 'PTO']);
+        SubDepartment::firstOrCreate(['id' => 21], ['department_id' => 7, 'name' => 'Pre-Inspection']);
+        $admin->syncRoles([Role::firstOrCreate(['name' => 'Super Admin'])]);
+
+        $this->actingAs($admin->fresh())->post(route('projects.list'), ['id' => 7])
+            ->assertOk()
+            ->assertSee(url('projects/'.$project->id.'/ghost').'?department=7', false);
+    }
 }

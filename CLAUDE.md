@@ -735,11 +735,18 @@ were deliberately not backfilled (client: new projects only). It used to be
 "reached Permitting, not past PTO, In-Progress". The assistant's
 `project_pre_inspection_or_ghost_list` reuses the same scope.
 
-The ghost card opens `projects/{id}/ghost`, whose PTO tab is editable. That tab's
-`EditFields` keeps department 7 there (it used to fall back to the project's
-current department, so the PTO tab showed another department's form); while the
-project is not in PTO it saves the MSA request only, the PTO dates read-only.
-Covered by `PreInspectionLaneTest`.
+The ghost card opens `projects/{id}/ghost?department=7` (straight on the PTO
+tab). **The PTO tab is editable whenever the project is on the lane, however the
+page was opened** (`Project::opensPtoFormFor()`, used by `project-fields.blade`
+and `EditFields::mount`): until 2026-12-16 only a URL with `/ghost` did, and the
+same project is also a card in its own Installation lane, and search /
+dashboard / email links carry no `/ghost` - from those the MSA fields were
+read-only (client: "I cannot edit the MSA fields"). Off the lane and not in PTO,
+the PTO tab stays read-only. That tab's `EditFields` keeps department 7 (it used
+to fall back to the project's current department, so the PTO tab showed another
+department's form); while the project is not in PTO it saves the MSA request
+only, the PTO dates read-only. Covered by `PreInspectionLaneTest` + a board case
+in `CustomerProjectWorkflowTest`.
 
 Two consequences, both of which were bugs and are now fixed — keep them that way:
 
